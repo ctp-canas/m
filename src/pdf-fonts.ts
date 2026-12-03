@@ -1,9 +1,13 @@
+import regularFontUrl from './assets/fonts/LibreBaskerville-Regular.ttf?url';
+import boldFontUrl from './assets/fonts/LibreBaskerville-Bold.ttf?url';
 type Weight='normal'|'bold';
-type ArialFonts={normal:Uint8Array;bold?:Uint8Array};
-let reportArial:Promise<ArialFonts>|undefined;
-let canvasArial:Promise<string>|undefined;
-export const PDF_FONT='Arial';
-const unavailable='La fuente Arial de los informes no está disponible. Comuníquese con soporte institucional.';
+type ReportFonts={normal:Uint8Array;bold:Uint8Array};
+let reportFonts:Promise<ReportFonts>|undefined;
+let canvasFont:Promise<string>|undefined;
+export const PDF_FONT='Libre Baskerville';
+export const PDF_FONT_SIZE=12;
+export const PDF_LINE_HEIGHT=PDF_FONT_SIZE*1.4;
+const unavailable='No se pudo cargar la tipografía de los informes. Recargue la página e intente nuevamente.';
 
 function table(view:DataView,tag:string) {
   for(let index=0;index<view.getUint16(4);index++){
@@ -16,8 +20,8 @@ function table(view:DataView,tag:string) {
   throw Error('Falta una tabla obligatoria de la fuente TrueType.');
 }
 
-export function validateArial(bytes:Uint8Array,weight:Weight) {
-  const error=weight==='bold'?'El recurso de informes debe ser Arial negrita (.ttf).':'El recurso de informes debe ser Arial regular (.ttf).';
+export function validateReportFont(bytes:Uint8Array,weight:Weight) {
+  const error=`El recurso de informes debe ser ${PDF_FONT} ${weight==='bold'?'negrita':'regular'} (.ttf).`;
   let flags:number;
   try{
     const font=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
@@ -37,53 +41,51 @@ export function validateArial(bytes:Uint8Array,weight:Weight) {
       const value=new Uint8Array(names.buffer,names.byteOffset+at,length);
       families.push(new TextDecoder(platform===0||platform===3?'utf-16be':'windows-1252').decode(value).trim().toLowerCase());
     }
-    if(!families.includes('arial'))throw Error();
+    if(!families.includes(PDF_FONT.toLowerCase()))throw Error();
     flags=os.getUint16(8);
   }catch{throw Error(error)}
   if(flags&0x302||((flags&4)&&!(flags&8))){
-    throw Error('El recurso Arial de informes requiere una licencia que permita incrustación editable o instalable y subconjuntos en PDF.');
+    throw Error('La fuente de informes no permite la incrustación necesaria para generar el PDF.');
   }
 }
 
-async function downloadArial(url:string,weight:Weight){
+async function downloadFont(url:string,weight:Weight){
   const response=await fetch(url,{referrerPolicy:'no-referrer'});
   if(!response.ok)throw Error(unavailable);
   const bytes=new Uint8Array(await response.arrayBuffer());
   if(bytes.length>5_000_000)throw Error(unavailable);
-  validateArial(bytes,weight);
+  validateReportFont(bytes,weight);
   return bytes;
 }
 
-export function loadReportArial(){
-  if(!reportArial){
-    const regular=import.meta.env.VITE_PDF_ARIAL_REGULAR_URL?.trim()||`${import.meta.env.BASE_URL}fonts/arial-regular.ttf`;
-    const bold=import.meta.env.VITE_PDF_ARIAL_BOLD_URL?.trim();
-    reportArial=Promise.all([downloadArial(regular,'normal'),bold?downloadArial(bold,'bold'):undefined])
+export function loadReportFonts(){
+  if(!reportFonts){
+    reportFonts=Promise.all([downloadFont(regularFontUrl,'normal'),downloadFont(boldFontUrl,'bold')])
       .then(([normal,bold])=>({normal,bold}))
       .catch(()=>{
-        reportArial=undefined;
+        reportFonts=undefined;
         throw Error(unavailable);
       });
   }
-  return reportArial;
+  return reportFonts;
 }
 
 export function reportCanvasFont(){
-  if(!canvasArial){
-    canvasArial=loadReportArial().then(async({normal,bold})=>{
-      const family='Arial de informes';
+  if(!canvasFont){
+    canvasFont=loadReportFonts().then(async({normal,bold})=>{
+      const family=PDF_FONT;
       const faces=await Promise.all([
         new FontFace(family,new Uint8Array(normal).buffer,{weight:'400'}).load(),
-        new FontFace(family,new Uint8Array(bold??normal).buffer,{weight:'700'}).load(),
+        new FontFace(family,new Uint8Array(bold).buffer,{weight:'700'}).load(),
       ]);
       faces.forEach(face=>document.fonts.add(face));
       return `"${family}"`;
     }).catch(error=>{
-      canvasArial=undefined;
+      canvasFont=undefined;
       throw error;
     });
   }
-  return canvasArial;
+  return canvasFont;
 }
 
 export function fontBase64(bytes:Uint8Array){

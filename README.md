@@ -9,7 +9,7 @@ Gestión institucional en español. Los expedientes se consultan y guardan en Su
 
 `npm ci`, `npm run typecheck`, `npm test`, `npm run build`.
 
-La configuración pública de Supabase está en `.env.production`. Las claves de servicio permanecen en Edge Functions. Los archivos Arial autorizados para alojamiento web e incrustación en PDF deben estar en `public/fonts/arial-regular.ttf` o configurarse mediante `VITE_PDF_ARIAL_REGULAR_URL`. El sistema los carga automáticamente.
+La configuración pública de Supabase está en `.env.production`. Las claves de servicio permanecen en Edge Functions. Los informes utilizan Libre Baskerville a 12 puntos. Los archivos regular y negrita, junto con su licencia SIL Open Font License, están incluidos en `src/assets/fonts` y Vite los publica con nombres versionados. No requieren instalaciones locales ni enlaces externos de tipografía.
 
 ## Primer ingreso
 

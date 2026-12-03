@@ -41,15 +41,16 @@ export function CustomChart({result,format}:{result:AnalysisResult;format:ChartT
   </div>;
 }
 
-export function paintChart(result:AnalysisResult,format:ChartType,font='sans-serif',rows=result.matrix,withMetadata=false){
+export function paintChart(result:AnalysisResult,format:ChartType,font='sans-serif',rows=result.matrix,withMetadata=false,uniformSize?:number){
   const canvas=document.createElement('canvas');
   const pie=format==='pie'||format==='donut', histogram=format==='histogram';
   const line=Math.max(44,result.series.length*19+10);
   canvas.width=1100;
-  const chartHeight=pie||histogram?560:Math.max(250,105+rows.length*line);
+  const chartHeight=pie?Math.max(560,110+rows.length*49):histogram?560:Math.max(250,105+rows.length*line);
   canvas.height=chartHeight;
   const ctx=canvas.getContext('2d')!;
   const text=(value:string,x:number,y:number,weight='normal',size=20,align:CanvasTextAlign='left')=>{
+    size=uniformSize??size;
     ctx.fillStyle='#17332f';ctx.textAlign=align;ctx.font=`${weight} ${size}px ${font}`;ctx.fillText(value,x,y);
   };
   const meta:{line:string;size:number;weight:string}[]=[];
@@ -84,7 +85,8 @@ export function paintChart(result:AnalysisResult,format:ChartType,font='sans-ser
       ctx.beginPath();ctx.moveTo(270,270);ctx.arc(270,270,200,start,end);ctx.closePath();
       ctx.fillStyle=chartColors[index%chartColors.length];ctx.fill();start=end;
       ctx.fillRect(545,80+index*49,22,22);
-      text(`${short(row.label,44)} · ${quantity(row.values[0],result.unit)}`,582,98+index*49);
+      const maxLabel=uniformSize?Math.max(8,Math.floor(450/(uniformSize*0.65))-7):44;
+      text(`${short(row.label,maxLabel)} · ${quantity(row.values[0],result.unit)}`,582,98+index*49);
     });
     if(format==='donut'){
       ctx.beginPath();ctx.arc(270,270,98,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();

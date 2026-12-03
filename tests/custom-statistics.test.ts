@@ -5,7 +5,7 @@ import {sectionLabel,sortName,rows,type Row} from '../src/domain';
 import {seventhGradeRows,originColumns} from '../src/origin-report';
 import {reportColumnLabel,reportValue} from '../src/reports';
 import {reportLayout} from '../src/report-layout';
-import {loadReportArial,validateArial} from '../src/pdf-fonts';
+import {loadReportFonts,validateReportFont} from '../src/pdf-fonts';
 import {seed} from '../src/seed';
 
 const db=seed(), records=rows(db,2027), config=defaultAnalysis(2027);
@@ -74,59 +74,41 @@ describe('Informe de procedencia de sétimo',()=>{
   });
 });
 
-it('rechaza otras familias como fuente de los informes',()=>{
+const regularFont=new Uint8Array(readFileSync('src/assets/fonts/LibreBaskerville-Regular.ttf'));
+const boldFont=new Uint8Array(readFileSync('src/assets/fonts/LibreBaskerville-Bold.ttf'));
+
+it('valida los archivos reales incluidos y rechaza otras familias o pesos',()=>{
+  expect(()=>validateReportFont(regularFont,'normal')).not.toThrow();
+  expect(()=>validateReportFont(boldFont,'bold')).not.toThrow();
+  expect(()=>validateReportFont(regularFont,'bold')).toThrow(/negrita/);
   const alternative=new Uint8Array(readFileSync('tests/fixtures/manrope-regular.ttf'));
-  expect(()=>validateArial(alternative,'normal')).toThrow(/Arial regular/);
+  expect(()=>validateReportFont(alternative,'normal')).toThrow(/Libre Baskerville regular/);
 });
 
-
-// Minimal TrueType metadata for the loader test. This is not a printable font.
-function testArialMetadata(weight:number,embedding=0){
-  const bytes=Buffer.alloc(168);
-  bytes.writeUInt32BE(0x10000);
-  bytes.writeUInt16BE(3,4);
-  const tables:[string,number,number][]=[['glyf',60,1],['OS/2',64,64],['name',128,28]];
-  tables.forEach(([name,start,length],index)=>{
-    const offset=12+16*index;
-    bytes.write(name,offset,'ascii');
-    bytes.writeUInt32BE(start,offset+8);
-    bytes.writeUInt32BE(length,offset+12);
-  });
-  bytes.writeUInt16BE(weight,68);
-  bytes.writeUInt16BE(embedding,72);
-  bytes.writeUInt16BE(1,130);
-  bytes.writeUInt16BE(18,132);
-  bytes.writeUInt16BE(3,134);
-  bytes.writeUInt16BE(1,140);
-  bytes.writeUInt16BE(10,142);
-  for(const [i,char] of [...'Arial'].entries())bytes.writeUInt16BE(char.charCodeAt(0),146+i*2);
-  return new Uint8Array(bytes);
-}
-
-it('descarga Arial automáticamente, comparte la carga y permite reintentar',async()=>{
+it('carga la tipografía incluida, comparte la carga y reintenta después de un fallo',async()=>{
   const fetchFont=vi.fn<typeof fetch>()
     .mockResolvedValueOnce(new Response(null,{status:404}))
-    .mockImplementation(async url=>new Response(testArialMetadata(String(url).endsWith('negrita.ttf')?700:400)));
+    .mockImplementation(async url=>new Response(String(url).includes('-Bold')?boldFont:regularFont));
   vi.stubGlobal('fetch',fetchFont);
-  vi.stubEnv('VITE_PDF_ARIAL_REGULAR_URL','');
-  vi.stubEnv('VITE_PDF_ARIAL_BOLD_URL','');
   try{
-    await expect(loadReportArial()).rejects.toThrow(/Arial de los informes no está disponible/);
-    expect(fetchFont.mock.calls[0][0]).toMatch(/fonts\/arial-regular\.ttf$/);
-    vi.stubEnv('VITE_PDF_ARIAL_REGULAR_URL','/tipografia/regular.ttf');
-    vi.stubEnv('VITE_PDF_ARIAL_BOLD_URL','/tipografia/negrita.ttf');
-    const first=loadReportArial();
-    expect(loadReportArial()).toBe(first);
-    await expect(first).resolves.toEqual({normal:testArialMetadata(400),bold:testArialMetadata(700)});
-    expect(fetchFont.mock.calls.map(([url])=>url).slice(1)).toEqual(['/tipografia/regular.ttf','/tipografia/negrita.ttf']);
-    await loadReportArial();
-    expect(fetchFont).toHaveBeenCalledTimes(3);
-  }finally{
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-  }
+    await expect(loadReportFonts()).rejects.toThrow(/No se pudo cargar la tipografía/);
+    const first=loadReportFonts();
+    expect(loadReportFonts()).toBe(first);
+    await expect(first).resolves.toEqual({normal:regularFont,bold:boldFont});
+    expect(fetchFont.mock.calls.map(([url])=>String(url))).toEqual([
+      expect.stringMatching(/LibreBaskerville-Regular.*\.ttf/),expect.stringMatching(/LibreBaskerville-Bold.*\.ttf/),
+      expect.stringMatching(/LibreBaskerville-Regular.*\.ttf/),expect.stringMatching(/LibreBaskerville-Bold.*\.ttf/),
+    ]);
+    await loadReportFonts();expect(fetchFont).toHaveBeenCalledTimes(4);
+  }finally{vi.unstubAllGlobals()}
 });
 
-it('rechaza fuentes autorizadas solo para previsualizar e imprimir',()=>{
-  expect(()=>validateArial(testArialMetadata(400,4),'normal')).toThrow(/incrustación editable o instalable/);
+it('rechaza metadatos dañados y restricciones de incrustación',()=>{
+  expect(()=>validateReportFont(new Uint8Array([1,2,3]),'normal')).toThrow();
+  const restricted=regularFont.slice();const view=new DataView(restricted.buffer);
+  for(let i=0;i<view.getUint16(4);i++){
+    const offset=12+i*16;
+    if(String.fromCharCode(...restricted.slice(offset,offset+4))==='OS/2')view.setUint16(view.getUint32(offset+8)+8,4);
+  }
+  expect(()=>validateReportFont(restricted,'normal')).toThrow(/incrustación/);
 });

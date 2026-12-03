@@ -1,4 +1,5 @@
 import {institutionalPdf,pdfText,type Artwork} from './institutional-pdf';
+import {PDF_FONT_SIZE,PDF_LINE_HEIGHT} from './pdf-fonts';
 import {age, fullName, sectionLabel, today, type Row} from './domain';
 
 type CertificateRow = Row & {student:Row['student'] & {nationality?:string; phone?:string; email?:string}};
@@ -38,9 +39,9 @@ export async function buildStudentSheet(row:CertificateRow,{institution,artwork,
   const {doc,w,margin,width,top,bottom:limit,finish}=await institutionalPdf({
     title:studentSheetTitle,year:e.year,institution,detail:`Expediente estudiantil · ${fullName(s)} · ${s.identification}`,
   },artwork);
-  const lineHeight=11;
+  const lineHeight=PDF_LINE_HEIGHT;
   let y=top;
-  const textStyle=(size:number,bold=false,gray=25)=>pdfText(doc,size,bold,gray);
+  const textStyle=(bold=false,gray=25)=>pdfText(doc,bold,gray);
   const rule=(x:number,top:number,length:number)=>{
     doc.setDrawColor(164);
     doc.setLineWidth(0.5);
@@ -52,42 +53,42 @@ export async function buildStudentSheet(row:CertificateRow,{institution,artwork,
     doc.setDrawColor(164);
     doc.setLineWidth(0.5);
     doc.rect(margin,y,boxWidth,21,'FD');
-    textStyle(9,true);
-    doc.text(title,margin+8,y+14);
+    textStyle(true);
+    doc.text(title,margin+8,y+15);
     y+=21;
   };
   const writeSection=(title:string,fields:Field[],boxWidth=width,columns=2)=>{
     const bands=fieldRows(fields,columns);
     if(!bands.length)return;
-    if(y+56>limit)newPage();
+    if(y+21+3*lineHeight+18>limit)newPage();
     sectionHeading(title,boxWidth);
     for(const band of bands){
       const cellWidth=boxWidth/band.length;
-      textStyle(10);
+      textStyle();
       const content=band.map(entry=>({...entry,lines:doc.splitTextToSize(entry.value,cellWidth-16) as string[]}));
       const count=Math.max(...content.map(entry=>entry.lines.length));
-      if(y+16+Math.min(count,4)*lineHeight>limit){
-        newPage();sectionHeading(`${title} (continuación)`,boxWidth);
-      }
       let start=0;
       while(start<count){
-        const take=Math.floor((limit-y-16)/lineHeight);
+        textStyle(true,66);
+        const labels=content.map(entry=>doc.splitTextToSize(start?`${entry.label} (continuación)`:entry.label,cellWidth-16) as string[]);
+        const labelHeight=Math.max(...labels.map(lines=>lines.length))*lineHeight;
+        const take=Math.floor((limit-y-18-labelHeight)/lineHeight);
         if(take<1){
           newPage();sectionHeading(`${title} (continuación)`,boxWidth);
           continue;
         }
         const lines=Math.min(take,count-start);
-        const height=16+lines*lineHeight;
+        const height=18+labelHeight+lines*lineHeight;
         content.forEach((entry,i)=>{
           const x=margin+i*cellWidth;
           doc.setDrawColor(176);
           doc.setLineWidth(0.45);
           doc.rect(x,y,cellWidth,height);
           if(entry.lines.length<=start)return;
-          textStyle(8,true,66);
-          doc.text(start?`${entry.label} (continuación)`:entry.label,x+8,y+9);
-          textStyle(10);
-          doc.text(entry.lines.slice(start,start+lines),x+8,y+21,{lineHeightFactor:lineHeight/10});
+          textStyle(true,66);
+          doc.text(labels[i],x+8,y+7+PDF_FONT_SIZE,{lineHeightFactor:lineHeight/PDF_FONT_SIZE});
+          textStyle();
+          doc.text(entry.lines.slice(start,start+lines),x+8,y+10+labelHeight+PDF_FONT_SIZE,{lineHeightFactor:lineHeight/PDF_FONT_SIZE});
         });
         y+=height;
         start+=lines;
@@ -111,7 +112,7 @@ export async function buildStudentSheet(row:CertificateRow,{institution,artwork,
         return;
       }catch{/* An unreadable legacy photo should not prevent printing. */}
     }
-    textStyle(9,false,90);
+    textStyle(false,90);
     doc.text(['Fotografía','no disponible'],x+photoWidth/2,top+photoHeight/2-1,{align:'center'});
   };
 
@@ -122,21 +123,24 @@ export async function buildStudentSheet(row:CertificateRow,{institution,artwork,
   y=Math.max(y,photoTop+photoHeight+10);
   sections.forEach(([title,fields,columns])=>writeSection(title,fields,width,columns));
 
-  const validationHeight=78;
+  const officialLabel=[official?.name,official?.position].filter(Boolean).join(' · ');
+  textStyle();
+  const officialLines=officialLabel?doc.splitTextToSize(officialLabel,width-180) as string[]:[];
+  const validationHeight=105+officialLines.length*lineHeight;
   if(y+validationHeight>limit)newPage();
   y=Math.max(y,limit-validationHeight);
   sectionHeading('Validación institucional',width);
   doc.setDrawColor(164);
   doc.rect(margin,y,width,validationHeight-21);
-  textStyle(9);
-  doc.text(`Fecha de impresión: ${dateLabel(issuedOn)}`,margin+9,y+16);
-  const officialLabel=[official?.name,official?.position].filter(Boolean).join(' · ');
-  if(officialLabel)doc.text(officialLabel,margin+9,y+30,{maxWidth:width-170});
-  rule(margin+9,y+37,width-174);
-  doc.text('Firma de la persona funcionaria autorizada',margin+9,y+50);
+  textStyle();
+  doc.text(`Fecha de impresión: ${dateLabel(issuedOn)}`,margin+9,y+18);
+  if(officialLines.length)doc.text(officialLines,margin+9,y+37,{lineHeightFactor:lineHeight/PDF_FONT_SIZE});
+  const signatureY=y+validationHeight-50;
+  rule(margin+9,signatureY,width-174);
+  doc.text('Firma de la persona funcionaria autorizada',margin+9,signatureY+18);
   doc.setDrawColor(164);
-  doc.rect(w-margin-144,y+6,133,45);
-  doc.text('Sello institucional',w-margin-77.5,y+47,{align:'center'});
+  doc.rect(w-margin-144,y+6,133,validationHeight-34);
+  doc.text('Sello institucional',w-margin-77.5,y+validationHeight-37,{align:'center'});
 
   return finish();
 }

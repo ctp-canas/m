@@ -2,7 +2,7 @@ import {fullName,insurance,sectionLabel,type Row,type State} from './domain';
 import {reportLayout,type Organization} from './report-layout';
 import {downloadSheet} from './sheets';
 import {institutionalPdf,pdfHeadingWeight,type Artwork} from './institutional-pdf';
-import {PDF_FONT} from './pdf-fonts';
+import {PDF_FONT,PDF_FONT_SIZE} from './pdf-fonts';
 
 export const reportColumns:Record<string,string> = {
   number:'N.º', identification:'Identificación', name:'Nombre completo', group:'Sección',
@@ -82,7 +82,7 @@ export async function buildReportPdf(rr:Row[],requested:string[],title:string,ye
     autoTable(doc,{
       head,body:block.rows.map((r,i)=>columns.map(k=>reportValue(r,k,i))),
       startY:top,margin:{top,bottom:h-bottom,left:margin,right:margin},showHead:'everyPage',rowPageBreak:'avoid',
-      styles:{font:PDF_FONT,fontStyle:'normal',fontSize:9,cellPadding:5,overflow:'linebreak'},
+      styles:{font:PDF_FONT,fontStyle:'normal',fontSize:PDF_FONT_SIZE,cellPadding:5,overflow:'linebreak'},
       columnStyles:{
         ...(signature>=0?{[signature]:{minCellWidth:96}}:{}),
         ...(number>=0?{[number]:{cellWidth:32}}:{}),

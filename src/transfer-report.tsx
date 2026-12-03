@@ -3,7 +3,7 @@ import {Download,Printer} from 'lucide-react';
 import type {State} from './domain';
 import {filterTransfers,transferDateLabel,validTransferDate,type TransferEvent,type TransferFilters} from './transfer-events';
 import {institutionalPdf,pdfHeadingWeight,type Artwork} from './institutional-pdf';
-import {PDF_FONT} from './pdf-fonts';
+import {PDF_FONT,PDF_FONT_SIZE} from './pdf-fonts';
 import {downloadSheet} from './sheets';
 import type {PdfPreviewRequest} from './pdf-preview';
 import {getReportSession,remoteTransfers,reportingConfigured,useReportSession} from './lib/report-backend';
@@ -28,7 +28,7 @@ export async function transferPdf(events:TransferEvent[],filters:TransferFilters
   autoTable(doc,{
     head:[transferColumns],body:events.map(rowValues),startY:top,
     margin:{top,bottom:h-bottom,left:margin,right:margin},showHead:'everyPage',rowPageBreak:'avoid',
-    styles:{font:PDF_FONT,fontStyle:'normal',fontSize:9,cellPadding:5,overflow:'linebreak'},
+    styles:{font:PDF_FONT,fontStyle:'normal',fontSize:PDF_FONT_SIZE,cellPadding:5,overflow:'linebreak'},
     headStyles:{fontStyle:pdfHeadingWeight(doc),fillColor:[8,115,111]},
     columnStyles:{0:{cellWidth:95},1:{cellWidth:68},3:{cellWidth:112}},
     alternateRowStyles:{fillColor:[245,248,248]},

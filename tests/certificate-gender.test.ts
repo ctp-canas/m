@@ -1,5 +1,5 @@
 import {readFileSync,writeFileSync} from 'node:fs';
-import {describe,expect,it,vi} from 'vitest';
+import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {buildStudentSheet} from '../src/enrollment-certificate';
 import {rows,sectionLabel,type Row} from '../src/domain';
 import {seed} from '../src/seed';
@@ -8,14 +8,19 @@ import {originColumns,originTitle,seventhGradeRows} from '../src/origin-report';
 import {scopedGenderStatistics} from '../src/statistics-page';
 import {transferPdf} from '../src/transfer-report';
 
-// The project fonts verify PDF geometry only. The automatic Arial loader is tested separately.
-vi.mock('../src/pdf-fonts',async importOriginal=>{
-  const real=await importOriginal<typeof import('../src/pdf-fonts')>();
-  return {...real,loadReportArial:async()=>({
-    normal:new Uint8Array(readFileSync('tests/fixtures/manrope-regular.ttf')),
-    bold:new Uint8Array(readFileSync('tests/fixtures/manrope-bold.ttf')),
-  })};
-});
+// Exercise the actual packaged fonts and loader, without external network access.
+beforeAll(()=>vi.stubGlobal('fetch',vi.fn(async (url:unknown)=>new Response(new Uint8Array(readFileSync(
+  String(url).includes('-Bold')?'src/assets/fonts/LibreBaskerville-Bold.ttf':'src/assets/fonts/LibreBaskerville-Regular.ttf'
+))))));
+afterAll(()=>vi.unstubAllGlobals());
+
+function expectTwelvePointText(doc:Awaited<ReturnType<typeof buildStudentSheet>>){
+  const pages=(doc.internal as unknown as {pages:string[][]}).pages;
+  const sizes=pages.flat().join('\n').matchAll(/\/F\d+ ([\d.]+) Tf/g);
+  expect([...sizes].map(match=>Number(match[1]))).not.toHaveLength(0);
+  expect([...pages.flat().join('\n').matchAll(/\/F\d+ ([\d.]+) Tf/g)].every(match=>Number(match[1])===12)).toBe(true);
+  expect(doc.getFont().fontName).toBe('Libre Baskerville');
+}
 
 describe('Hoja de datos del estudiante',()=>{
   const crest=new Uint8Array(readFileSync('public/assets/escudo.jpeg'));
@@ -26,6 +31,7 @@ describe('Hoja de datos del estudiante',()=>{
   const active=rows(seed(),2027).find(r=>r.enrollment.status==='Activo')!;
   it('genera el PDF carta vertical y coloca el marco sin fotografía cuando falta',async()=>{
     const doc=await buildStudentSheet(active,options);
+    expectTwelvePointText(doc);
     expect(doc.internal.pageSize.getWidth()).toBe(612);
     expect(doc.internal.pageSize.getHeight()).toBe(792);
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
@@ -35,10 +41,12 @@ describe('Hoja de datos del estudiante',()=>{
     const student={...active.student,photo:`data:image/jpeg;base64,${Buffer.from(crest).toString('base64')}`};
     const doc=await buildStudentSheet({...active,student},options);
     expect(doc.output().match(/\/Subtype \/Image\b/g)).toHaveLength(3);
+    if(process.env.QA_CERTIFICATE_PDF)writeFileSync(process.env.QA_CERTIFICATE_PDF,Buffer.from(doc.output('arraybuffer')));
   });
   it('genera una continuación legible para datos extensos',async()=>{
     const student={...active.student,address:'Dirección extensa de prueba. '.repeat(900)};
     const doc=await buildStudentSheet({...active,student},options);
+    expectTwelvePointText(doc);
     expect(doc.getNumberOfPages()).toBeGreaterThan(1);
   });
   it('pagina el informe de procedencia con nombres largos y recursos institucionales',async()=>{
@@ -47,7 +55,9 @@ describe('Hoja de datos del estudiante',()=>{
       previousSchool:'Escuela Experimental de Enseñanza Primaria y Desarrollo Integral de la Comunidad de Cañas, Guanacaste',
     }}));
     const doc=await buildReportPdf(sample,originColumns,originTitle,2027,db,false,{cedula:true},options.artwork);
+    if(process.env.QA_LIST_PDF)writeFileSync(process.env.QA_LIST_PDF,Buffer.from(doc.output('arraybuffer')));
     expect(doc.getNumberOfPages()).toBeGreaterThan(1);
+    expectTwelvePointText(doc);
     expect(doc.output().match(/\/Subtype \/Image\b/g)).toHaveLength(2);
   });
 
@@ -59,6 +69,7 @@ describe('Hoja de datos del estudiante',()=>{
     }));
     const custom={header:crest,footer:options.artwork.footer};
     const doc=await transferPdf(events,filters,options.institution,true,custom);
+    expectTwelvePointText(doc);
     expect(doc.internal.pageSize.getWidth()).toBe(612);
     expect(doc.internal.pageSize.getHeight()).toBe(792);
     const pages=doc.getNumberOfPages();
