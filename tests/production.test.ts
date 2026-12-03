@@ -153,6 +153,7 @@ it('persiste y confirma sin correo ni póliza, conservando las demás verificaci
   await expect(save(state)).rejects.toThrow(/verificación de matrícula/);
   state=await load();
   const complete=state.enrollments.find(e=>e.id===enrollment.id)!;
+  state.students.find(s=>s.id===student.id)!.address='Domicilio actualizado antes de confirmar';
   complete.status='Activo';
   state=await save(state);
   const saved=state.enrollments.find(e=>e.id===enrollment.id)!;
@@ -160,6 +161,7 @@ it('persiste y confirma sin correo ni póliza, conservando las demás verificaci
   expect(saved.policy).toBe('');expect(saved.policyExpiry).toBe('');
   expect(saved.verified).not.toContain('Póliza');
   expect(state.students.find(s=>s.id===student.id)?.guardians[0].email).toBe('');
+  expect(state.students.find(s=>s.id===student.id)?.address).toBe('Domicilio actualizado antes de confirmar');
   const before=structuredClone(saved);
   saved.policy='POLIZA-ACTUALIZADA';saved.policyExpiry='2090-12-31';
   state=await save(state);
