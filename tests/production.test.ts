@@ -1,7 +1,7 @@
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync,readdirSync} from 'node:fs';
 import {afterAll,beforeAll,expect,it} from 'vitest';
-import {blankEnrollment,blankStudent,type State} from '../src/domain';
+import {blankEnrollment,blankStudent,requiredVerificationSteps,type State} from '../src/domain';
 let pg:PGlite;
 const admin='00000000-0000-4000-8000-000000000051';
 const outsider='00000000-0000-4000-8000-000000000052';
@@ -135,4 +135,35 @@ it('guarda, consulta y elimina el teléfono opcional sin cambiar encargados ni m
   state.students.find(s=>s.id===id)!.phone='';
   await save(state);
   expect((await load()).students.find(s=>s.id===id)?.phone).toBe('');
+});
+
+it('persiste y confirma sin correo ni póliza, conservando las demás verificaciones',async()=>{
+  let state=await load();
+  const group={id:crypto.randomUUID(),year:2027,grade:9,section:'4',subgroup:'A',specialty:'',capacity:17};
+  state.groups.push(group);
+  const student={...blankStudent(),identification:'QAOPTIONAL01',name:'Persona',surname1:'Ficticia',
+    birthdate:'2012-01-01',address:'Domicilio de prueba',guardians:[{id:crypto.randomUUID(),
+      name:'Persona encargada',identification:'QAGUARDIAN01',phone:'88880000',email:'',relationship:'Madre',primary:true,departure:true}]};
+  const enrollment={...blankEnrollment(student.id,2027,[]),grade:9,section:'4',subgroup:'A',photoConsent:'No autorizado'};
+  enrollment.medical.state='No posee';enrollment.verified=[...requiredVerificationSteps];
+  state.students.push(student);state.enrollments.push(enrollment);
+  state=await save(state);
+  const pending=state.enrollments.find(e=>e.id===enrollment.id)!;
+  pending.status='Activo';pending.verified=pending.verified.filter(step=>step!=='Identificación');
+  await expect(save(state)).rejects.toThrow(/verificación de matrícula/);
+  state=await load();
+  const complete=state.enrollments.find(e=>e.id===enrollment.id)!;
+  state.students.find(s=>s.id===student.id)!.address='Domicilio actualizado antes de confirmar';
+  complete.status='Activo';
+  state=await save(state);
+  const saved=state.enrollments.find(e=>e.id===enrollment.id)!;
+  expect(saved.status).toBe('Activo');expect(saved.confirmedAt).toBeTruthy();
+  expect(saved.policy).toBe('');expect(saved.policyExpiry).toBe('');
+  expect(saved.verified).not.toContain('Póliza');
+  expect(state.students.find(s=>s.id===student.id)?.guardians[0].email).toBe('');
+  expect(state.students.find(s=>s.id===student.id)?.address).toBe('Domicilio actualizado antes de confirmar');
+  const before=structuredClone(saved);
+  saved.policy='POLIZA-ACTUALIZADA';saved.policyExpiry='2090-12-31';
+  state=await save(state);
+  expect(state.enrollments.find(e=>e.id===saved.id)).toMatchObject({...before,policy:'POLIZA-ACTUALIZADA',policyExpiry:'2090-12-31',updatedAt:expect.any(String)});
 });
