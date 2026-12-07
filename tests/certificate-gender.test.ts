@@ -9,6 +9,8 @@ import {scopedGenderStatistics} from '../src/statistics-page';
 import {transferPdf} from '../src/transfer-report';
 import {exitPermitColumns,exitPermitRows,exitPermitTitle} from '../src/departure-permissions';
 import {reportValue} from '../src/reports';
+const {downloadPhoto}=vi.hoisted(()=>({downloadPhoto:vi.fn()}));
+vi.mock('../src/lib/student-photos',()=>({downloadStudentPhoto:downloadPhoto}));
 
 // Exercise the actual packaged fonts and loader, without external network access.
 beforeAll(()=>vi.stubGlobal('fetch',vi.fn(async (url:unknown)=>new Response(new Uint8Array(readFileSync(
@@ -56,6 +58,14 @@ describe('Hoja de datos del estudiante',()=>{
     const doc=await buildStudentSheet({...active,student},options);
     expect(doc.output().match(/\/Subtype \/Image\b/g)).toHaveLength(3);
     if(process.env.QA_CERTIFICATE_PDF)writeFileSync(process.env.QA_CERTIFICATE_PDF,Buffer.from(doc.output('arraybuffer')));
+  });
+  it('incrusta la fotografía privada sin depender del vencimiento de la vista previa',async()=>{
+    const path=active.student.id+'/'+crypto.randomUUID()+'.jpg';
+    downloadPhoto.mockResolvedValue(`data:image/jpeg;base64,${Buffer.from(crest).toString('base64')}`);
+    const student={...active.student,photoPath:path,photo:'https://prueba.invalid/vista-vencida'};
+    const doc=await buildStudentSheet({...active,student},options);
+    expect(downloadPhoto).toHaveBeenCalledWith(path);
+    expect(doc.output().match(/\/Subtype \/Image\b/g)).toHaveLength(3);
   });
   it('genera una continuación legible para datos extensos',async()=>{
     const student={...active.student,address:'Dirección extensa de prueba. '.repeat(900)};

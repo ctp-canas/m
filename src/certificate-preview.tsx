@@ -28,7 +28,7 @@ function useArtworkPreview(){
 
 export function CertificatePreview({row,institution,onExport}:{row:Row;institution:string;onExport:()=>void}){
   const {identification,sections}=studentSheetFields(row);
-  const photo=studentPhoto(row.student.photo);
+  const photo=row.student.photoPath?row.student.photo:studentPhoto(row.student.photo);
   const art=useArtworkPreview();
   const generate=useCallback(()=>buildStudentSheet(row,{institution}),[row,institution]);
   const fields=(items:typeof identification)=><dl className="detail-grid">{items.filter(item=>item.value).map(item=>

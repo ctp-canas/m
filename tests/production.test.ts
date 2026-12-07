@@ -5,6 +5,7 @@ import {afterAll,beforeAll,expect,it} from 'vitest';
 import {blankEnrollment,blankStudent,requiredVerificationSteps,type State} from '../src/domain';
 import {exitPermitLabel,normalizeDepartureRoles} from '../src/departure-permissions';
 import {applicationChanges} from '../src/application-changes';
+import {uploadStudentPhotos,hydrateStudentPhotos,releaseStudentPhotoUploads} from '../src/lib/student-photos';
 let pg:PGlite;
 const admin='00000000-0000-4000-8000-000000000051';
 const outsider='00000000-0000-4000-8000-000000000052';
@@ -318,4 +319,31 @@ it('reemplaza y elimina una foto solo cuando se solicita explícitamente en el g
   expect(saved.students.find(item=>item.id===id)?.photo??null).toBeNull();
   const {rows:[metadata]}=await pg.query<{prosecdef:boolean}>('select prosecdef from pg_proc where oid=\'public.save_application_changes(jsonb,integer)\'::regprocedure');
   expect(metadata.prosecdef).toBe(false);
+},20000);
+
+it('carga una foto de 8 MB fuera del registro y guarda solo su referencia privada con permisos del operador',async()=>{
+  const staff='00000000-0000-4000-8000-000000000053';
+  const previous=await load(),next=structuredClone(previous),student=next.students[0];
+  student.photo='data:image/jpeg;base64,'+Buffer.alloc(8*1024*1024,37).toString('base64');
+  let path='';
+  const client={storage:{from:()=>({
+    upload:async(objectPath:string,file:Blob)=>{
+      expect(file.size).toBe(8*1024*1024);path=objectPath;
+      await acting(staff,'insert into storage.objects(bucket_id,name) values($1,$2)',['student-photos',path]);
+      return {error:null};
+    },
+    createSignedUrls:async()=>({data:[{path,signedUrl:'https://prueba.supabase.co/foto-privada?token=temporal'}],error:null}),
+  })}} as unknown as Parameters<typeof uploadStudentPhotos>[1];
+  const changes=applicationChanges(next,previous);
+  changes.students=await uploadStudentPhotos(changes.students,client);
+  expect(JSON.stringify(changes).length).toBeLessThan(80_000);
+  const {rows}=await acting(staff,'select public.save_application_changes($1::jsonb,$2::integer) as state',[JSON.stringify(changes),previous.revision]);
+  const saved=rows[0].state;
+  expect(saved.students.find(item=>item.id===student.id)?.photoPath).toBe(path);
+  expect(saved.students.find(item=>item.id===student.id)?.photo??null).toBeNull();
+  const preview=await hydrateStudentPhotos(saved,client);
+  expect(preview.students.find(item=>item.id===student.id)?.photo).toContain('token=temporal');
+  expect((await acting(outsider,"select * from storage.objects where bucket_id='student-photos'")).rows).toEqual([]);
+  expect(saved.enrollments).toEqual(previous.enrollments);
+  releaseStudentPhotoUploads(changes.students);
 },20000);
