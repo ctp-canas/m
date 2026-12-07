@@ -1,12 +1,14 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
-import {buildStudentSheet} from '../src/enrollment-certificate';
+import {buildStudentSheet,studentSheetFields} from '../src/enrollment-certificate';
 import {rows,sectionLabel,type Row} from '../src/domain';
 import {seed} from '../src/seed';
 import {buildReportPdf} from '../src/reports';
 import {originColumns,originTitle,seventhGradeRows} from '../src/origin-report';
 import {scopedGenderStatistics} from '../src/statistics-page';
 import {transferPdf} from '../src/transfer-report';
+import {exitPermitColumns,exitPermitRows,exitPermitTitle} from '../src/departure-permissions';
+import {reportValue} from '../src/reports';
 
 // Exercise the actual packaged fonts and loader, without external network access.
 beforeAll(()=>vi.stubGlobal('fetch',vi.fn(async (url:unknown)=>new Response(new Uint8Array(readFileSync(
@@ -29,6 +31,18 @@ describe('Hoja de datos del estudiante',()=>{
     footer:new Uint8Array(readFileSync('public/assets/pie.png')),
   }};
   const active=rows(seed(),2027).find(r=>r.enrollment.status==='Activo')!;
+  it('imprime el permiso Sí/No por sección y lo incluye en la identificación del estudiante',async()=>{
+    const db=seed();
+    const all=rows(db,2027),sample=all.find(r=>r.enrollment.status==='Activo')!;
+    sample.student.exitPermit=true;
+    expect(studentSheetFields(sample).identification.find(field=>field.label==='Permiso de salida')?.value).toBe('Sí');
+    const selected=exitPermitRows(all,{year:2027,grade:String(sample.enrollment.grade),section:sectionLabel(sample.enrollment),status:'Activo',permit:''});
+    expect(selected.some(r=>reportValue(r,'exitPermit')==='Sí')).toBe(true);
+    expect(selected.some(r=>reportValue(r,'exitPermit')==='No')).toBe(true);
+    const doc=await buildReportPdf(selected,exitPermitColumns,exitPermitTitle,2027,db,false,{},options.artwork);
+    expectTwelvePointText(doc);
+    if(process.env.QA_EXIT_PDF)writeFileSync(process.env.QA_EXIT_PDF,Buffer.from(doc.output('arraybuffer')));
+  });
   it('genera el PDF carta vertical y coloca el marco sin fotografía cuando falta',async()=>{
     const doc=await buildStudentSheet(active,options);
     expectTwelvePointText(doc);

@@ -27,3 +27,16 @@ Cada sección tiene un máximo de **34** matrículas activas. Cada subgrupo y ca
 El flujo de GitHub Actions verifica, compila y publica `dist` mediante GitHub Pages. La navegación por hash y la base relativa de Vite permiten usar una ruta corta de repositorio, por ejemplo `/m/`. Debe habilitarse GitHub Pages con origen **GitHub Actions**. Nunca incluya copias de estudiantes ni credenciales privadas en el repositorio.
 
 Consulte [el registro de preparación](docs/PUBLICACION_GITHUB_SUPABASE.md).
+
+## Salida de estudiantes
+
+Los encargados legales están autorizados automáticamente para retirar al estudiante.
+Las personas adicionales autorizadas se registran únicamente como contactos de salida,
+sin asignarles el rol de encargado principal.
+
+En **Identificación**, el campo **Permiso de salida** indica si el estudiante presentó
+el permiso: comienza en **No** y admite cambiar a **Sí**. Los expedientes anteriores
+sin ese dato también muestran No. En **Informes → Permiso de salida por sección**,
+puede filtrar por nivel, sección, estado de matrícula y permiso presentado, y generar
+la lista en PDF o Excel. El dato utiliza los detalles existentes del estudiante;
+no requiere cambios de estructura ni una actualización masiva de registros.

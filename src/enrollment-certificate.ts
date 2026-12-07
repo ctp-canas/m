@@ -1,3 +1,4 @@
+import {exitPermitLabel,normalizeDepartureRoles} from './departure-permissions';
 import {institutionalPdf,pdfText,type Artwork} from './institutional-pdf';
 import {PDF_FONT_SIZE,PDF_LINE_HEIGHT} from './pdf-fonts';
 import {age, fullName, sectionLabel, today, type Row} from './domain';
@@ -150,7 +151,7 @@ export function studentSheetFields({student:s,enrollment:e}:CertificateRow,issue
   const identification=[
     field('Nombre completo',fullName(s),true),field('Identificación',s.identification),field('Tipo de identificación',s.idType),
     field('Fecha de nacimiento',birthDate),field('Edad',studentAge!==null&&Number.isFinite(studentAge)&&studentAge>=0?`${studentAge} años`:''),
-    field('Género',s.gender==='No indicado'?'':s.gender),field('Nacionalidad',s.nationality),
+    field('Género',s.gender==='No indicado'?'':s.gender),field('Nacionalidad',s.nationality),field('Permiso de salida',exitPermitLabel(s)),
   ];
   const sections:[string,Field[],number?][]=[['Información de matrícula',[
     field('Nivel académico',`${e.grade}°`),field('Sección',e.section?sectionLabel(e):''),
@@ -168,11 +169,13 @@ export function studentSheetFields({student:s,enrollment:e}:CertificateRow,issue
     sections.push([title,[
       field('Nombre completo',contact.name,true),field('Identificación',contact.identification),field('Parentesco',contact.relationship),
       field('Teléfono',contact.phone),field('Correo electrónico',contact.email),
+      field('Autorizado para salida','Sí'),field('Encargado principal',contact.primary?'Sí':'No'),
     ]]);
   };
-  const guardians=[...s.guardians].sort((a,b)=>Number(b.primary)-Number(a.primary));
+  const normalized=normalizeDepartureRoles(s);
+  const guardians=[...normalized.guardians].sort((a,b)=>Number(b.primary)-Number(a.primary));
   guardians.forEach((contact,i)=>addContact(contact,contact.primary?'Persona encargada principal':`Persona encargada ${i+1}`));
-  s.departureContacts.forEach((contact,i)=>addContact(contact,`Persona autorizada para salida ${i+1}`));
+  normalized.departureContacts.forEach((contact,i)=>addContact(contact,`Persona autorizada para salida ${i+1}`));
 
   return {identification,sections};
 }

@@ -2,6 +2,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFileSync,readdirSync} from 'node:fs';
 import {afterAll,beforeAll,expect,it} from 'vitest';
 import {blankEnrollment,blankStudent,requiredVerificationSteps,type State} from '../src/domain';
+import {exitPermitLabel,normalizeDepartureRoles} from '../src/departure-permissions';
 let pg:PGlite;
 const admin='00000000-0000-4000-8000-000000000051';
 const outsider='00000000-0000-4000-8000-000000000052';
@@ -166,4 +167,28 @@ it('persiste y confirma sin correo ni póliza, conservando las demás verificaci
   saved.policy='POLIZA-ACTUALIZADA';saved.policyExpiry='2090-12-31';
   state=await save(state);
   expect(state.enrollments.find(e=>e.id===saved.id)).toMatchObject({...before,policy:'POLIZA-ACTUALIZADA',policyExpiry:'2090-12-31',updatedAt:expect.any(String)});
+});
+
+it('conserva permisos y roles de salida al guardar un expediente existente, sin alterar su matrícula',async()=>{
+  let state=await load();
+  const student=state.students[0],id=student.id;
+  expect(id).toBeTruthy();
+  const enrollments=structuredClone(state.enrollments);
+  delete student.exitPermit;
+  expect(exitPermitLabel(student)).toBe('No');
+  student.guardians=[{id:crypto.randomUUID(),name:'Encargado legal ficticio',identification:'QAGUARD001',phone:'88880000',email:'',relationship:'Madre',primary:true,departure:false}];
+  student.departureContacts=[{id:crypto.randomUUID(),name:'Contacto de salida ficticio',identification:'QAEXTRA001',phone:'88880001',email:'',relationship:'Abuelo/Abuela',primary:true,departure:false}];
+  state.students[0]={...normalizeDepartureRoles(student),exitPermit:false};
+  state=await save(state);
+  expect(state.students.find(s=>s.id===id)?.exitPermit).toBe(false);
+  expect(state.students.find(s=>s.id===id)?.guardians[0]).toMatchObject({primary:true,departure:true});
+  expect(state.students.find(s=>s.id===id)?.departureContacts[0]).toMatchObject({primary:false,departure:true});
+  state.students.find(s=>s.id===id)!.exitPermit=true;
+  state=await save(state);
+  expect(exitPermitLabel(state.students.find(s=>s.id===id)!)).toBe('Sí');
+  expect((await pg.query<{permit:boolean}>('select (details->>\'exitPermit\')::boolean as permit from public.students where id=$1',[id])).rows[0].permit).toBe(true);
+  expect(state.enrollments).toEqual(enrollments);
+  state.students.find(s=>s.id===id)!.exitPermit=false;
+  state=await save(state);
+  expect(exitPermitLabel(state.students.find(s=>s.id===id)!)).toBe('No');
 });
