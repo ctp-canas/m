@@ -1,3 +1,4 @@
+import {randomBytes,createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync,readdirSync} from 'node:fs';
 import {afterAll,beforeAll,expect,it} from 'vitest';
@@ -227,3 +228,47 @@ it('guarda una fotografía de exactamente 8 MB y rechaza 8 MB más un byte sin a
   state=persisted;state.students[state.students.findIndex(s=>s.id===id)]=unchanged;
   await save(state);
 },20000);
+
+it('conserva la protección contra omitir estudiantes, matrículas o grupos en el guardado',async()=>{
+  const saved=await load();
+  for(const collection of ['students','enrollments','groups'] as const){
+    const changed=structuredClone(saved);
+    expect(changed[collection].length).toBeGreaterThan(0);
+    changed[collection].pop();
+    await expect(save(changed)).rejects.toThrow('No se permite eliminar expedientes ni grupos desde un guardado');
+    expect(await load()).toEqual(saved);
+  }
+});
+
+it('guarda un padrón de 689 estudiantes con varias fotografías grandes sin alterar las demás matrículas',async()=>{
+  let state=await load();
+  while(state.students.length<689){
+    state.students.push({...blankStudent(),identification:`QAVOLUME${state.students.length}`,name:'Persona ficticia',surname1:'Prueba'});
+  }
+  // Synthetic bytes only. Match the production row count and include the largest
+  // supported upload as well as two photos similar in size to existing uploads.
+  const photo=(bytes:number)=>'data:image/jpeg;base64,'+randomBytes(bytes).toString('base64');
+  state.students[0].photo=photo(2_800_000);
+  state.students[1].photo=photo(2_800_000);
+  state.students[2].photo=photo(8*1024*1024);
+  const editedId=state.students[2].id,expectedPhoto=state.students[2].photo;
+  const enrollments=structuredClone(state.enrollments);
+  state=await save(state);
+
+  state.students.find(student=>student.id===editedId)!.phone='88887777';
+  const expectedStudents=structuredClone(state.students);
+
+
+  state=await save(state);
+  expect(state.students).toHaveLength(689);
+  expect(state.students.find(student=>student.id===editedId)?.phone).toBe('88887777');
+  expect(state.students.find(student=>student.id===editedId)?.photo===expectedPhoto).toBe(true);
+  const byId=(students:typeof state.students)=>students.map(student=>({...student,photo:student.photo?createHash('sha256').update(student.photo).digest('hex'):undefined})).sort((a,b)=>a.id.localeCompare(b.id));
+  expect(byId(state.students)).toEqual(byId(expectedStudents));
+  expect(state.enrollments).toEqual(enrollments);
+
+  const metadata=()=>pg.query('select prosecdef,proconfig,proacl from pg_proc where oid=\'public.save_application(jsonb,integer)\'::regprocedure');
+  const before=(await metadata()).rows;
+  await pg.exec(readFileSync('supabase/migrations/20261207175341_optimize_application_save_photo_timeout.sql','utf8'));
+  expect((await metadata()).rows).toEqual(before);
+},30000);
