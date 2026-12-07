@@ -2,6 +2,7 @@ import {exitPermitLabel,normalizeDepartureRoles} from './departure-permissions';
 import {institutionalPdf,pdfText,type Artwork} from './institutional-pdf';
 import {PDF_FONT_SIZE,PDF_LINE_HEIGHT} from './pdf-fonts';
 import {age, fullName, sectionLabel, today, type Row} from './domain';
+import {downloadStudentPhoto} from './lib/student-photos';
 
 type CertificateRow = Row & {student:Row['student'] & {nationality?:string; phone?:string; email?:string}};
 type Field = {label:string; value:string; full?:boolean};
@@ -36,7 +37,11 @@ function fieldRows(fields:Field[],columns:number) {
 }
 
 export async function buildStudentSheet(row:CertificateRow,{institution,artwork,issuedOn=today(),official}:SheetOptions) {
-  const {student:s,enrollment:e}=row;
+  const {enrollment:e}=row;
+  let s=row.student;
+  if(s.photoPath){
+    try{s={...s,photo:await downloadStudentPhoto(s.photoPath)}}catch{s={...s,photo:undefined}}
+  }
   const {doc,w,margin,width,top,bottom:limit,finish}=await institutionalPdf({
     title:studentSheetTitle,year:e.year,institution,detail:`Expediente estudiantil · ${fullName(s)} · ${s.identification}`,
   },artwork);
