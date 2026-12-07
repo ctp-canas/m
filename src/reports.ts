@@ -1,3 +1,4 @@
+import {authorizedDepartureContacts,exitPermitLabel} from './departure-permissions';
 import {fullName,insurance,sectionLabel,type Row,type State} from './domain';
 import {reportLayout,type Organization} from './report-layout';
 import {downloadSheet} from './sheets';
@@ -9,7 +10,7 @@ export const reportColumns:Record<string,string> = {
   specialty:'Especialidad', previousSchool:'Centro educativo de procedencia', guardian:'Encargado principal', phone:'Teléfono',
   policy:'N.° de póliza', expiry:'Vencimiento', insurance:'Estado de póliza', accommodation:'Adecuación',
   religion:'Educación Religiosa', condition:'Condición académica', departure:'Persona autorizada',
-  documents:'Documentación', signature:'Firma',
+  documents:'Documentación', exitPermit:'Permiso de salida', signature:'Firma',
 };
 export type ReportOptions = {
   landscape?:boolean;
@@ -28,14 +29,14 @@ export function reportColumnLabel(key:string, options:ReportOptions={}) {
 export function reportValue(row:Row,key:string,index=0):string|number {
   const {student:s,enrollment:e}=row;
   const guardian=s.guardians.find(x=>x.primary);
-  const departure=s.departureContacts.length?s.departureContacts:s.guardians.filter(x=>x.departure);
+  const departure=authorizedDepartureContacts(s);
   const values:Record<string,string|number> = {
     number:index+1, identification:s.identification,
     name:`${s.surname1} ${s.surname2}, ${s.name}`.replace(/ +,/g,','), group:sectionLabel(e),
     specialty:e.specialty||'III Ciclo', previousSchool:s.previousSchool?.trim()||'No registrado', guardian:guardian?.name||'Sin registrar',
     phone:guardian?.phone||'—', policy:e.policy||'Sin registrar', expiry:e.policyExpiry||'—',
     insurance:insurance(e).label, accommodation:e.accommodation, religion:e.religion?'Sí':'No',
-    condition:e.condition, departure:departure.map(g=>`${g.name} · ${g.phone}`).join('; ')||'Sin persona autorizada',
+    exitPermit:exitPermitLabel(s), condition:e.condition, departure:departure.map(g=>`${g.name} · ${g.phone}`).join('; ')||'Sin persona autorizada',
     documents:`${e.documents.filter(d=>['Verificado','No aplica'].includes(d.status)).length}/${e.documents.length} verificados`, signature:'',
   };
   return values[key]??'';
