@@ -108,3 +108,5 @@
 .login-card form{display:grid;gap:18px;text-align:left;margin:26px 0 20px}
 .login-card .text-button{margin:15px auto 0}
 .login-card p{line-height:1.5}
+
+.verification-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px 20px;margin:16px 0;padding:13px 15px;background:#f3f8f5;border:1px solid var(--line);border-radius:6px}.verification-actions label{display:inline-flex;align-items:center;gap:9px;min-height:28px;cursor:pointer;color:var(--teal)}.verification-actions span{flex:1 1 260px;font-size:12px;line-height:1.5;color:#708378}
