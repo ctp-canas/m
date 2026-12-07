@@ -36,13 +36,13 @@ beforeAll(async()=>{
 },30000);
 afterAll(async()=>{await pg?.close()});
 
-it('configura 4 MB solo para fotografías y conserva la privacidad y permisos al repetir la migración',async()=>{
+it('configura 8 MB solo para fotografías y conserva la privacidad y permisos al repetir la migración',async()=>{
   const metadata=()=>pg.query('select prosecdef,proconfig,proacl from pg_proc where oid=\'public.save_application(jsonb,integer)\'::regprocedure');
   const before=(await metadata()).rows;
-  await pg.exec(readFileSync('supabase/migrations/20261207164143_student_photo_limit_4mb.sql','utf8'));
+  await pg.exec(readFileSync('supabase/migrations/20261207165144_student_photo_limit_8mb.sql','utf8'));
   expect((await metadata()).rows).toEqual(before);
   const buckets=await pg.query<{id:string;public:boolean;file_size_limit:number;allowed_mime_types:string[]}>('select id,public,file_size_limit,allowed_mime_types from storage.buckets');
-  expect(buckets.rows.find(bucket=>bucket.id==='student-photos')).toMatchObject({public:false,file_size_limit:4*1024*1024,allowed_mime_types:['image/jpeg','image/png','image/webp']});
+  expect(buckets.rows.find(bucket=>bucket.id==='student-photos')).toMatchObject({public:false,file_size_limit:8*1024*1024,allowed_mime_types:['image/jpeg','image/png','image/webp']});
   expect(buckets.rows.filter(bucket=>['student-documents','medical-documents'].includes(bucket.id)).every(bucket=>!bucket.public&&bucket.file_size_limit===5*1024*1024)).toBe(true);
 });
 
@@ -203,21 +203,24 @@ it('conserva permisos y roles de salida al guardar un expediente existente, sin 
   expect(exitPermitLabel(state.students.find(s=>s.id===id)!)).toBe('No');
 });
 
-it('guarda una fotografía de exactamente 4 MB y rechaza 4 MB más un byte sin alterar el expediente',async()=>{
+it('guarda una fotografía de exactamente 8 MB y rechaza 8 MB más un byte sin alterar el expediente',async()=>{
   let state=await load();
   const student=state.students[0],id=student.id;
   const previousPhoto=student.photo;
   const photo=(bytes:number)=>'data:image/jpeg;base64,'+Buffer.alloc(bytes,0).toString('base64');
-  const atLimit=photo(4*1024*1024);
-  const overLimit=photo(4*1024*1024+1);
+  const atLimit=photo(8*1024*1024);
+  const overLimit=photo(8*1024*1024+1);
   // Equal encoded lengths ensure the database checks file bytes, including padding.
   expect(atLimit.length).toBe(overLimit.length);
-  student.photo=atLimit;
+  student.photo=photo(4*1024*1024);
+  state=await save(state);
+  expect(state.students.find(s=>s.id===id)?.photo).toBe(student.photo);
+  state.students.find(s=>s.id===id)!.photo=atLimit;
   state=await save(state);
   expect(state.students.find(s=>s.id===id)?.photo).toBe(atLimit);
   const persisted=structuredClone(state);
   state.students.find(s=>s.id===id)!.photo=overLimit;
-  await expect(save(state)).rejects.toThrow('La fotografía supera 4 MB');
+  await expect(save(state)).rejects.toThrow('La fotografía supera 8 MB');
   expect(await load()).toEqual(persisted);
   const unchanged=structuredClone(persisted.students.find(s=>s.id===id)!);
   unchanged.photo=previousPhoto;
