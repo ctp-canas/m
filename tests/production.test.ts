@@ -4,6 +4,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {afterAll,beforeAll,expect,it} from 'vitest';
 import {blankEnrollment,blankStudent,requiredVerificationSteps,type State} from '../src/domain';
 import {exitPermitLabel,normalizeDepartureRoles} from '../src/departure-permissions';
+import {applicationChanges} from '../src/application-changes';
 let pg:PGlite;
 const admin='00000000-0000-4000-8000-000000000051';
 const outsider='00000000-0000-4000-8000-000000000052';
@@ -35,6 +36,7 @@ beforeAll(async()=>{
     insert into private.accounts(user_id,identification,auth_email,display_name,must_change_password,permissions)
     values('${admin}','PRODADMIN','admin@example.invalid','Administrador de pruebas',false,array['*']);`);
 },30000);
+
 afterAll(async()=>{await pg?.close()});
 
 it('configura 8 MB solo para fotografías y conserva la privacidad y permisos al repetir la migración',async()=>{
@@ -272,3 +274,48 @@ it('guarda un padrón de 689 estudiantes con varias fotografías grandes sin alt
   await pg.exec(readFileSync('supabase/migrations/20261207175341_optimize_application_save_photo_timeout.sql','utf8'));
   expect((await metadata()).rows).toEqual(before);
 },30000);
+
+it('guarda cambios individuales con 689 estudiantes sin reenviar ni alterar sus fotografías',async()=>{
+  const previous=await load(),next=structuredClone(previous);
+  const student=next.students.find(item=>item.photo)!;
+  expect(student).toBeTruthy();
+  const originalPhoto=student.photo;
+  student.phone='88886666';
+  const payload=applicationChanges(next,previous);
+  expect(payload.students).toHaveLength(1);
+  expect(payload.students[0]).not.toHaveProperty('photo');
+  expect(JSON.stringify(payload).length).toBeLessThan(80_000);
+  const {rows}=await acting(admin,'select public.save_application_changes($1::jsonb,$2::integer) as state',[JSON.stringify(payload),previous.revision]);
+  const saved=rows[0].state;
+  expect(saved.students.find(item=>item.id===student.id)?.photo===originalPhoto).toBe(true);
+  expect(saved.students.find(item=>item.id===student.id)?.phone).toBe('88886666');
+  expect(saved.enrollments).toEqual(previous.enrollments);
+  await expect(acting(admin,'select public.save_application_changes($1::jsonb,$2::integer)',[JSON.stringify(payload),previous.revision])).rejects.toThrow(/otra computadora/);
+  await expect(acting(outsider,'select public.save_application_changes($1::jsonb,$2::integer)',[JSON.stringify(payload),saved.revision])).rejects.toThrow(/Sin permiso/);
+  for(const key of ['studentIds','enrollmentIds','groupIds']){
+    const missing={...applicationChanges(saved,saved),[key]:[]};
+    await expect(acting(admin,'select public.save_application_changes($1::jsonb,$2::integer)',[JSON.stringify(missing),saved.revision])).rejects.toThrow(/eliminar expedientes/);
+  }
+},20000);
+
+it('reemplaza y elimina una foto solo cuando se solicita explícitamente en el guardado de cambios',async()=>{
+  let previous=await load(),next=structuredClone(previous);
+  const id=previous.students[0].id;
+  next.students[0].photo='data:image/jpeg;base64,'+randomBytes(8*1024*1024).toString('base64');
+  const photo=next.students[0].photo;
+  const update=async()=>{
+    const payload=applicationChanges(next,previous);
+    return (await acting(admin,'select public.save_application_changes($1::jsonb,$2::integer) as state',[JSON.stringify(payload),previous.revision])).rows[0].state;
+  };
+  let saved=await update();
+  expect(saved.students.find(item=>item.id===id)?.photo===photo).toBe(true);
+  previous=saved;next=structuredClone(saved);
+  next.students.find(item=>item.id===id)!.photo='data:image/jpeg;base64,'+Buffer.alloc(8*1024*1024+1).toString('base64');
+  await expect(update()).rejects.toThrow(/supera 8 MB/);
+  expect((await load()).revision).toBe(saved.revision);
+  next=structuredClone(saved);delete next.students.find(item=>item.id===id)!.photo;
+  saved=await update();
+  expect(saved.students.find(item=>item.id===id)?.photo??null).toBeNull();
+  const {rows:[metadata]}=await pg.query<{prosecdef:boolean}>('select prosecdef from pg_proc where oid=\'public.save_application_changes(jsonb,integer)\'::regprocedure');
+  expect(metadata.prosecdef).toBe(false);
+},20000);
