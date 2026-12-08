@@ -1,3 +1,4 @@
+import {rebaseApplicationChanges} from '../src/concurrent-save';
 import {randomBytes,createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -346,4 +347,34 @@ it('carga una foto de 8 MB fuera del registro y guarda solo su referencia privad
   expect((await acting(outsider,"select * from storage.objects where bucket_id='student-photos'")).rows).toEqual([]);
   expect(saved.enrollments).toEqual(previous.enrollments);
   releaseStudentPhotoUploads(changes.students);
+},20000);
+
+it('permite registrar una matrícula como operadora tras un guardado concurrente del administrador',async()=>{
+  const staff='00000000-0000-4000-8000-000000000054';
+  await pg.exec(`insert into auth.users(id) values('${staff}');
+    insert into private.accounts(user_id,identification,auth_email,display_name,must_change_password,permissions)
+    values('${staff}','QACONCURRENTSTAFF','concurrent@example.invalid','Operadora de matrícula de pruebas',false,
+    array['students.read','students.write','medical.read','medical.write','configuration.read','reports.read','audit.read','enrollments.confirm']);`);
+  let setup=await load();
+  if(!setup.groups.some(group=>group.grade===9&&group.section==='2'&&group.subgroup==='A')){
+    setup.groups.push({id:crypto.randomUUID(),year:2027,grade:9,section:'2',subgroup:'A',specialty:'',capacity:17});
+    setup=await save(setup);
+  }
+  const initial=(await acting(staff,'select public.load_application() as state')).rows[0].state;
+  const administrator=structuredClone(initial),operator=structuredClone(initial);
+  administrator.students[0].phone='88885551';
+  const student={...blankStudent(),identification:'QACONCURRENT01',name:'Persona ficticia',surname1:'Prueba concurrente'};
+  operator.students.push(student);
+  const enrollment={...blankEnrollment(student.id,2027,[]),grade:9,section:'2',subgroup:'A',status:'Activo' as const};
+  operator.enrollments.push(enrollment);
+  const submit=async(id:string,next:State,before:State)=>(await acting(id,'select public.save_application_changes($1::jsonb,$2::integer) as state',[JSON.stringify(applicationChanges(next,before)),before.revision])).rows[0].state;
+  await submit(admin,administrator,initial);
+  await expect(submit(staff,operator,initial)).rejects.toThrow(/otra computadora/);
+  const latest=(await acting(staff,'select public.load_application() as state')).rows[0].state;
+  const merged=rebaseApplicationChanges(initial,operator,latest);
+  const result=await submit(staff,merged,latest);
+  expect(result.students.find(item=>item.id===administrator.students[0].id)?.phone).toBe('88885551');
+  expect(result.students.find(item=>item.id===student.id)?.identification).toBe('QACONCURRENT01');
+  expect(result.enrollments.find(item=>item.id===enrollment.id)?.status).toBe('Activo');
+  expect(result.students).toHaveLength(initial.students.length+1);
 },20000);
