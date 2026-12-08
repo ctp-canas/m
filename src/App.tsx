@@ -197,7 +197,7 @@ function editorErrors(s:Student,e:Enrollment,db:State,manual:boolean){
   if(['Traslado','Retiro de matrícula'].includes(e.status)&&!validTransferDate(e.effectiveDate))errors.push('Indique una fecha efectiva válida para el traslado o retiro.');
   return errors;
 }
-function StudentEditor({existing,db,year,onClose,onSave}:{existing?:Row;db:State;year:number;onClose:()=>void;onSave:(s:Student,e:Enrollment,verifyAfterSave?:boolean)=>Promise<void>}){const [s,setS]=useState<Student>(()=>normalizeDepartureRoles(structuredClone(existing?.student||blankStudent()))),[e,setE]=useState<Enrollment>(()=>structuredClone(existing?.enrollment||blankEnrollment(s.id,year,db.settings.documents))),[step,setStep]=useState(0),[error,setError]=useState(''),[saving,setSaving]=useState(false);
+export function StudentEditor({existing,db,year,onClose,onSave}:{existing?:Row;db:State;year:number;onClose:()=>void;onSave:(s:Student,e:Enrollment,verifyAfterSave?:boolean)=>Promise<void>}){const [s,setS]=useState<Student>(()=>normalizeDepartureRoles(structuredClone(existing?.student||blankStudent()))),[e,setE]=useState<Enrollment>(()=>structuredClone(existing?.enrollment||blankEnrollment(s.id,year,db.settings.documents))),[step,setStep]=useState(0),[error,setError]=useState(''),[saving,setSaving]=useState(false);
 const inFlight=useRef(false);
 const titles=['Identificación','Ubicación y domicilio','Encargados','Póliza y educación','Información médica','Revisión final y confirmación'];
 const finalStep=titles.length-1;
