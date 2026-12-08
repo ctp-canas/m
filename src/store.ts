@@ -3,6 +3,7 @@ import {institutionalClient} from './lib/supabase';
 import * as local from './store-local';
 import {applicationChanges} from './application-changes';
 import {uploadStudentPhotos,hydrateStudentPhotos,releaseStudentPhotoUploads} from './lib/student-photos';
+import {isRevisionConflict,rebaseApplicationChanges} from './concurrent-save';
 
 export function saveErrorMessage(error?:{code?:string;message?:string}|null){
   if(error?.code==='57014'||/statement timeout/i.test(error?.message??'')){
@@ -20,13 +21,24 @@ export async function loadState():Promise<State>{
 export async function persist(next:State,expectedRevision:number,previous?:State):Promise<State>{
   if(import.meta.env.MODE==='test')return local.persist(next,expectedRevision);
   const client=institutionalClient();
-  const changes=previous?applicationChanges(next,previous):undefined;
-  const students=changes?await uploadStudentPhotos(changes.students,client):[];
-  const {data,error}=await client.rpc(previous?'save_application_changes':'save_application',{
-    next_state:changes?{...changes,students}:next,expected_revision:expectedRevision,
-  });
-  if(error||!data)throw Error(saveErrorMessage(error));
-  releaseStudentPhotoUploads(students);
-  return hydrateStudentPhotos(data as State,client);
+  let base=previous,desired=next,revision=expectedRevision;
+  for(let attempt=0;attempt<3;attempt++){
+    const changes=base?applicationChanges(desired,base):undefined;
+    const students=changes?await uploadStudentPhotos(changes.students,client):[];
+    const {data,error}=await client.rpc(base?'save_application_changes':'save_application',{
+      next_state:changes?{...changes,students}:desired,expected_revision:revision,
+    });
+    if(error&&base&&isRevisionConflict(error)){
+      if(attempt===2)throw Error('Hay guardados simultáneos. Sus cambios siguen en el formulario. Intente guardar nuevamente.');
+      const latest=await loadState();
+      desired=rebaseApplicationChanges(base,desired,latest);
+      base=latest;revision=latest.revision;
+      continue;
+    }
+    if(error||!data)throw Error(saveErrorMessage(error));
+    releaseStudentPhotoUploads(students);
+    return hydrateStudentPhotos(data as State,client);
+  }
+  throw Error('Hay guardados simultáneos. Sus cambios siguen en el formulario. Intente guardar nuevamente.');
 }
 export function initializeState(){return loadState()}

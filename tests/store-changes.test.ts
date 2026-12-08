@@ -26,3 +26,37 @@ it('un error no sobrescribe el estado ni reintenta la escritura automáticamente
   expect(next).toEqual(snapshot);
   expect(rpc).toHaveBeenCalledTimes(1);
 });
+
+it('consulta la revisión actual y vuelve a guardar únicamente cuando los expedientes editados no cambiaron',async()=>{
+  vi.stubEnv('MODE','production');
+  const previous=seed(),next=structuredClone(previous),latest=structuredClone(previous);
+  next.students[0].phone='88881111';latest.students[1].phone='88882222';latest.revision++;
+  const saved={...latest,students:latest.students.map((student,index)=>index===0?next.students[0]:student),revision:latest.revision+1};
+  rpc.mockResolvedValueOnce({data:null,error:{message:'Los datos cambiaron en otra computadora. Actualice la información antes de guardar.'}})
+    .mockResolvedValueOnce({data:latest,error:null}).mockResolvedValueOnce({data:saved,error:null});
+  expect(await persist(next,previous.revision,previous)).toEqual(saved);
+  expect(rpc.mock.calls.map(call=>call[0])).toEqual(['save_application_changes','load_application','save_application_changes']);
+  expect(rpc.mock.calls[2][1].expected_revision).toBe(latest.revision);
+  expect(rpc.mock.calls[2][1].next_state.students.map((student:{id:string})=>student.id)).toEqual([next.students[0].id]);
+  expect(latest.students[0].phone).toBe(previous.students[0].phone);
+});
+
+it('conserva los datos del formulario y no vuelve a escribir cuando cambia el mismo expediente',async()=>{
+  vi.stubEnv('MODE','production');
+  const previous=seed(),next=structuredClone(previous),latest=structuredClone(previous);
+  next.students[0].phone='88881111';latest.students[0].phone='88882222';latest.revision++;
+  rpc.mockResolvedValueOnce({data:null,error:{message:'Los datos cambiaron en otra computadora.'}}).mockResolvedValueOnce({data:latest,error:null});
+  await expect(persist(next,previous.revision,previous)).rejects.toThrow('Otra persona modificó este expediente');
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(next.students[0].phone).toBe('88881111');
+});
+
+it('limita los reintentos ante actividad simultánea continua',async()=>{
+  vi.stubEnv('MODE','production');
+  const previous=seed(),next=structuredClone(previous);next.students[0].phone='88881111';
+  rpc.mockImplementation(async(name:string)=>name==='load_application'
+    ?{data:{...previous,revision:previous.revision+1},error:null}
+    :{data:null,error:{message:'Los datos cambiaron en otra computadora.'}});
+  await expect(persist(next,previous.revision,previous)).rejects.toThrow('Hay guardados simultáneos');
+  expect(rpc.mock.calls.filter(call=>call[0]==='save_application_changes')).toHaveLength(3);
+});
