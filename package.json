@@ -7,34 +7,36 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "test:layout": "node qa/check-editor-layout.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.57.4",
     "@hookform/resolvers": "5.2.2",
+    "@supabase/supabase-js": "2.57.4",
     "@tanstack/react-table": "8.21.3",
-    "react": "19.1.1",
-    "react-dom": "19.1.1",
-    "lucide-react": "0.468.0",
-    "recharts": "3.2.1",
-    "react-hook-form": "7.62.0",
-    "zod": "4.6.7",
+    "exceljs": "4.4.0",
     "jspdf": "4.2.1",
     "jspdf-autotable": "5.0.9",
-    "exceljs": "4.4.0"
+    "lucide-react": "0.468.0",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "react-hook-form": "7.62.0",
+    "recharts": "3.2.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.15",
+    "@tailwindcss/vite": "4.1.14",
     "@types/react": "19.1.16",
     "@types/react-dom": "19.1.9",
     "@vitejs/plugin-react": "5.0.4",
+    "fake-indexeddb": "6.2.4",
+    "playwright": "1.65.2",
+    "supabase": "3.0.0",
+    "tailwindcss": "4.1.14",
     "typescript": "5.9.3",
     "vite": "7.3.7",
-    "vitest": "5.1.0",
-    "tailwindcss": "4.1.14",
-    "@tailwindcss/vite": "4.1.14",
-    "fake-indexeddb": "6.2.4",
-    "@electric-sql/pglite": "0.5.15",
-    "supabase": "3.0.0"
+    "vitest": "5.1.0"
   },
   "overrides": {
     "exceljs": {
