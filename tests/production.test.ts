@@ -5,7 +5,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {afterAll,beforeAll,expect,it} from 'vitest';
 import {blankEnrollment,blankStudent,requiredVerificationSteps,type State} from '../src/domain';
 import {exitPermitLabel,normalizeDepartureRoles} from '../src/departure-permissions';
-import {applicationChanges} from '../src/application-changes';
+import {applicationChanges,concurrentApplicationChanges} from '../src/application-changes';
 import {uploadStudentPhotos,hydrateStudentPhotos,releaseStudentPhotoUploads} from '../src/lib/student-photos';
 let pg:PGlite;
 const admin='00000000-0000-4000-8000-000000000051';
@@ -377,4 +377,108 @@ it('permite registrar una matrícula como operadora tras un guardado concurrente
   expect(result.students.find(item=>item.id===student.id)?.identification).toBe('QACONCURRENT01');
   expect(result.enrollments.find(item=>item.id===enrollment.id)?.status).toBe('Activo');
   expect(result.students).toHaveLength(initial.students.length+1);
+},20000);
+
+const concurrentSave=async(id:string,next:State,before:State)=>(await acting(id,
+  'select public.save_application_concurrent($1::jsonb,$2::integer) as state',
+  [JSON.stringify(concurrentApplicationChanges(next,before)),before.revision])).rows[0].state;
+
+it('permite seis sesiones con la misma revisión, altas y ediciones distintas sin reintentos ni pérdida de registros',async()=>{
+  const initial=await load();
+  expect(Object.keys(initial.recordVersions!.students)).toHaveLength(initial.students.length);
+  const accounts=Array.from({length:6},(_,index)=>`00000000-0000-4000-8000-${String(61+index).padStart(12,'0')}`);
+  for(const [index,id] of accounts.entries()){
+    await pg.exec(`insert into auth.users(id) values('${id}');
+      insert into private.accounts(user_id,identification,auth_email,display_name,must_change_password,permissions)
+      values('${id}','QAMULTI${index}','multi${index}@example.invalid','Operador de pruebas ${index}',false,
+      array['students.read','students.write','medical.read','medical.write','configuration.read','reports.read','audit.read','enrollments.confirm']);`);
+  }
+  const drafts=accounts.map((_,index)=>{
+    const student={...blankStudent(),identification:`QAMULTISTUDENT${index}`,name:'Persona ficticia',surname1:`Prueba ${index}`};
+    const enrollment={...blankEnrollment(student.id,2027,[]),grade:9,section:'2',subgroup:'A',status:'Activo' as const};
+    return {...initial,students:[...initial.students.map((item,i)=>i===index?{...item,phone:`8888000${index}`}:item),student],enrollments:[...initial.enrollments,enrollment]};
+  });
+  let result=initial;
+  // Each session retains its ORIGINAL revision, even after five other commits.
+  for(const [index,id] of accounts.entries())result=await concurrentSave(id,drafts[index],initial);
+  expect(result.students).toHaveLength(initial.students.length+6);
+  expect(result.enrollments).toHaveLength(initial.enrollments.length+6);
+  expect(result.revision).toBe(initial.revision+6);
+  for(let index=0;index<6;index++){
+    expect(result.students.find(student=>student.id===initial.students[index].id)?.phone).toBe(`8888000${index}`);
+    expect(result.enrollments.find(enrollment=>enrollment.id===drafts[index].enrollments.at(-1)!.id)?.status).toBe('Activo');
+  }
+},30000);
+
+it('rechaza cambios simultáneos del mismo expediente aunque uno edite datos personales y otro la matrícula',async()=>{
+  const initial=await load(),first=structuredClone(initial),second=structuredClone(initial);
+  const target=initial.students[2];
+  first.students.find(student=>student.id===target.id)!.phone='88884444';
+  second.enrollments.find(enrollment=>enrollment.studentId===target.id)!.notes='Borrador de otra sesión';
+  const result=await concurrentSave(admin,first,initial);
+  await expect(concurrentSave(admin,second,initial)).rejects.toThrow(/Otra persona modificó este expediente/);
+  const saved=await load();
+  expect(saved.revision).toBe(result.revision);
+  expect(saved.enrollments.find(enrollment=>enrollment.studentId===target.id)!.notes).not.toBe('Borrador de otra sesión');
+  expect(second.enrollments.find(enrollment=>enrollment.studentId===target.id)!.notes).toBe('Borrador de otra sesión');
+  // The enrollment version also protects a later personal-data edit.
+  const a=structuredClone(saved),b=structuredClone(saved);
+  a.enrollments.find(enrollment=>enrollment.studentId===target.id)!.notes='Cambio confirmado de matrícula';
+  b.students.find(student=>student.id===target.id)!.address='Otro borrador';
+  await concurrentSave(admin,a,saved);
+  await expect(concurrentSave(admin,b,saved)).rejects.toThrow(/Otra persona modificó este expediente/);
+},20000);
+
+it('conserva la configuración y cursos nuevos de otro usuario y detecta conflictos de configuración',async()=>{
+  const initial=await load(),configuration=structuredClone(initial),operator=structuredClone(initial);
+  configuration.settings.phone='88883331';configuration.years.push({year:2029,status:'Preparación'});
+  configuration.reportTemplates.push({name:'Plantilla de prueba simultánea',columns:['name'],report:'Listado'});
+  operator.students[4].phone='88883332';
+  await concurrentSave(admin,configuration,initial);
+  const result=await concurrentSave('00000000-0000-4000-8000-000000000061',operator,initial);
+  expect(result.settings.phone).toBe('88883331');
+  expect(result.years).toContainEqual({year:2029,status:'Preparación'});
+  expect(result.reportTemplates).toEqual(configuration.reportTemplates);
+  const conflicting=structuredClone(initial);conflicting.settings.phone='88883333';
+  await expect(concurrentSave(admin,conflicting,initial)).rejects.toThrow(/configuración cambió/);
+  const closed=structuredClone(result),other=structuredClone(result);
+  closed.years.find(year=>year.year===2029)!.status='Cerrado';
+  other.years.find(year=>year.year===2029)!.status='Abierto';
+  await concurrentSave(admin,closed,result);
+  await expect(concurrentSave(admin,other,result)).rejects.toThrow(/curso lectivo cambió/);
+},20000);
+
+it('respeta permisos, no permite borrar ni guardar sin las versiones del expediente',async()=>{
+  const initial=await load(),next=structuredClone(initial);next.students[5].phone='88882221';
+  await expect(concurrentSave(outsider,next,initial)).rejects.toThrow(/Sin permiso/);
+  const withoutVersions=concurrentApplicationChanges(next,initial);withoutVersions.baselines.students={};
+  await expect(acting(admin,'select public.save_application_concurrent($1::jsonb,$2::integer)',[JSON.stringify(withoutVersions),initial.revision])).rejects.toThrow(/Falta la versión/);
+  const deleted=structuredClone(initial);deleted.students.pop();
+  await expect(concurrentSave(admin,deleted,initial)).rejects.toThrow(/No se permite eliminar/);
+  const settings=structuredClone(initial);settings.reportTemplates=[];
+  await expect(concurrentSave('00000000-0000-4000-8000-000000000061',settings,initial)).rejects.toThrow(/Sin permiso para editar configuración/);
+  const metadata=await pg.query<{prosecdef:boolean;anon_execute:boolean}>(`select prosecdef,has_function_privilege('anon',oid,'EXECUTE') anon_execute from pg_proc where oid='public.save_application_concurrent(jsonb,integer)'::regprocedure`);
+  expect(metadata.rows[0]).toEqual({prosecdef:false,anon_execute:false});
+  expect((await load()).revision).toBe(initial.revision);
+},20000);
+
+it('dos sesiones que solicitan el último cupo no superan 17 por subgrupo ni dejan una matrícula parcial',async()=>{
+  let setup=await load();
+  setup.groups.push({id:crypto.randomUUID(),year:2027,grade:9,section:'3',subgroup:'A',specialty:'',capacity:17});
+  for(let index=0;index<16;index++){
+    const student={...blankStudent(),identification:`QALASTSLOT${index}`,name:'Persona ficticia',surname1:'Prueba de cupo'};
+    setup.students.push(student);setup.enrollments.push({...blankEnrollment(student.id,2027,[]),grade:9,section:'3',subgroup:'A',status:'Activo'});
+  }
+  setup=await save(setup);
+  const draft=(identification:string)=>{
+    const student={...blankStudent(),identification,name:'Persona ficticia',surname1:'Último cupo'};
+    return {...setup,students:[...setup.students,student],enrollments:[...setup.enrollments,{...blankEnrollment(student.id,2027,[]),grade:9,section:'3',subgroup:'A',status:'Activo' as const}]};
+  };
+  const first=draft('QALASTSLOTWIN'),second=draft('QALASTSLOTWAIT');
+  const saved=await concurrentSave('00000000-0000-4000-8000-000000000061',first,setup);
+  await expect(concurrentSave('00000000-0000-4000-8000-000000000062',second,setup)).rejects.toThrow(/cupo|17/i);
+  const result=await load();
+  expect(result.enrollments.filter(enrollment=>enrollment.grade===9&&enrollment.section==='3'&&enrollment.subgroup==='A'&&enrollment.status==='Activo')).toHaveLength(17);
+  expect(result.students.some(student=>student.identification==='QALASTSLOTWAIT')).toBe(false);
+  expect(result.revision).toBe(saved.revision);
 },20000);

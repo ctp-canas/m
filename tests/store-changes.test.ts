@@ -3,7 +3,7 @@ const {rpc}=vi.hoisted(()=>({rpc:vi.fn()}));
 vi.mock('../src/lib/supabase',()=>({institutionalClient:()=>({rpc})}));
 import {persist} from '../src/store';
 import {seed} from '../src/seed';
-import {applicationChanges} from '../src/application-changes';
+import {applicationChanges,concurrentApplicationChanges} from '../src/application-changes';
 afterEach(()=>{vi.unstubAllEnvs();rpc.mockReset()});
 
 it('el guardado institucional utiliza la nueva operación y envía solo los cambios',async()=>{
@@ -59,4 +59,16 @@ it('limita los reintentos ante actividad simultánea continua',async()=>{
     :{data:null,error:{message:'Los datos cambiaron en otra computadora.'}});
   await expect(persist(next,previous.revision,previous)).rejects.toThrow('Hay guardados simultáneos');
   expect(rpc.mock.calls.filter(call=>call[0]==='save_application_changes')).toHaveLength(3);
+});
+
+it('con versiones de registros guarda directamente sin reintentar por revisiones generales antiguas',async()=>{
+  vi.stubEnv('MODE','production');
+  const previous=seed();previous.recordVersions={students:Object.fromEntries(previous.students.map(student=>[student.id,1])),enrollments:Object.fromEntries(previous.enrollments.map(enrollment=>[enrollment.id,1]))};
+  const next=structuredClone(previous);next.students[0].phone='88887770';
+  rpc.mockResolvedValue({data:{...next,revision:previous.revision+6},error:null});
+  expect((await persist(next,previous.revision,previous)).revision).toBe(previous.revision+6);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('save_application_concurrent',{
+    next_state:concurrentApplicationChanges(next,previous),expected_revision:previous.revision,
+  });
+  expect(rpc.mock.calls[0][1].next_state).not.toHaveProperty('studentIds');
 });
