@@ -11,4 +11,4 @@ const existing=rows(db,2027).find(row=>row.enrollment.status==='Inactivo');
 if(!existing)throw Error('Falta el expediente ficticio para la prueba.');
 createRoot(document.getElementById('root')).render(<StudentEditor existing={existing} db={db} year={2027}
   onClose={()=>{document.body.dataset.closed='true'}}
-  onSave={async()=>{document.body.dataset.saved='true'}}/>);
+  onSave={async(student,enrollment)=>{document.body.dataset.saved='true';document.body.dataset.birthdate=student.birthdate;document.body.dataset.policyExpiry=enrollment.policyExpiry}}/>);

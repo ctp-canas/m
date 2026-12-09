@@ -1,3 +1,4 @@
+import {DateInput} from './date-input';
 import {useEffect,useMemo,useState} from 'react';
 import {Download,Printer} from 'lucide-react';
 import type {State} from './domain';
@@ -77,8 +78,8 @@ export function TransferReport({db,year,onPreview,toast}:{db:State;year:number;o
       {canView&&<>
         <div className="form-grid three">
           <label className="field"><span>Curso lectivo del informe</span><select value={filters.year} onChange={e=>change('year',e.target.value)}>{academicYears.map(value=><option key={value}>{value}</option>)}</select></label>
-          <label className="field"><span>Fecha inicial</span><input type="date" value={filters.start} max={filters.end||undefined} onChange={e=>change('start',e.target.value)}/></label>
-          <label className="field"><span>Fecha final</span><input type="date" value={filters.end} min={filters.start||undefined} onChange={e=>change('end',e.target.value)}/></label>
+          <label className="field"><span>Fecha inicial</span><DateInput value={filters.start} max={filters.end||undefined} onChange={value=>change('start',value)}/></label>
+          <label className="field"><span>Fecha final</span><DateInput value={filters.end} min={filters.start||undefined} onChange={value=>change('end',value)}/></label>
           <label className="field"><span>Nivel académico</span><select value={filters.grade} onChange={e=>change('grade',e.target.value)}><option value="">Todos los niveles</option>{levels.map(value=><option key={value} value={value}>{value}°</option>)}</select></label>
           <label className="field"><span>Sección</span><select value={filters.section} onChange={e=>change('section',e.target.value)}><option value="">Todas las secciones</option>{[1,2,3,4].map(value=><option key={value} value={value}>{filters.grade?`${filters.grade}-${value}`:value}</option>)}</select></label>
         </div>

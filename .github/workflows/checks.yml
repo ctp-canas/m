@@ -23,7 +23,7 @@ jobs:
       - run: npm test
       - name: Preparar navegador de pruebas
         run: npx playwright install --with-deps --only-shell chromium
-      - name: Verificar botones del expediente en ocho tamaños de pantalla
+      - name: Verificar formularios, fechas y gestión de usuarios
         run: npm run test:layout
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
