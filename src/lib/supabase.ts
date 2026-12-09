@@ -1,5 +1,6 @@
 import {createClient,type SupabaseClient} from '@supabase/supabase-js';
 import {authStorageKey,createSessionStorage} from './session-logout';
+import {authTimeoutFetch,requestInstitutionalLogin} from './login-request';
 
 export const configured=Boolean(import.meta.env.VITE_SUPABASE_URL&&import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
 export const institutionalStorageKey=configured?authStorageKey(import.meta.env.VITE_SUPABASE_URL):'matricula-no-configurada';
@@ -9,14 +10,15 @@ export function institutionalClient(){
   if(!configured)throw Error('La conexión con Supabase todavía no está configurada.');
   return client??=createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,{
     auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:institutionalStorageKey,storage:institutionalSessionStorage},
+    global:{fetch:authTimeoutFetch(import.meta.env.VITE_SUPABASE_URL)},
   });
 }
 export async function signInByIdentification(identification:string,password:string){
   const client=institutionalClient();
-  const {data,error}=await client.functions.invoke('login-by-id',{body:{identification,password}});
-  if(error||!data?.session)throw Error('No se pudo iniciar sesión. Verifique su cédula y contraseña.');
-  const {error:sessionError}=await client.auth.setSession(data.session);
-  if(sessionError)throw Error('No se pudo establecer la sesión.');
+  await requestInstitutionalLogin({
+    invoke:(body,signal)=>client.functions.invoke('login-by-id',{body,signal,timeout:20_000}),
+    install:session=>client.auth.setSession(session),
+  },identification,password);
   return client;
 }
 export async function listInstitutionalStudents(client:ReturnType<typeof institutionalClient>,year:number){

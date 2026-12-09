@@ -62,7 +62,7 @@ export function InstitutionalAccess({children}:{children:ReactNode}){
       const {data,error}=await client.rpc('current_account').abortSignal(signal);
       if(error)throw Error('No se pudieron consultar sus permisos. Revise la conexión y reintente el acceso.');
       if(error||!data?.active)throw Error('Esta cuenta todavía no está autorizada. Consulte al administrador.');
-      if(!data.mustChangePassword)await adoptReportClient(client,()=>active&&!closingRef.current&&!signal.aborted,signal);
+      if(!data.mustChangePassword)await adoptReportClient(client,()=>active&&!closingRef.current&&!signal.aborted,signal,data.permissions);
       return data;
     }).then(data=>{
       if(active&&!closingRef.current){setAccount(data);currentInstitutionalAccount=data}
