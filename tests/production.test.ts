@@ -512,3 +512,14 @@ it('sincroniza solamente los expedientes cambiados, conservando permisos y todos
   expect((await acting(admin,'select public.load_application_updates($1::jsonb) as state',[JSON.stringify(current.recordVersions)])).rows[0].state.students).toEqual([]);
   await expect(acting(outsider,'select public.load_application_updates($1::jsonb)',[JSON.stringify(current.recordVersions)])).rejects.toThrow(/Acceso denegado/);
 },20000);
+
+it('el guardado compacto omite las listas globales pero rechaza cualquier intención de eliminación',async()=>{
+  const before=await load(),next=structuredClone(before);next.students[7].phone='88881117';
+  const payload={...concurrentApplicationChanges(next,before),compactSave:true};
+  expect(payload).not.toHaveProperty('studentIds');
+  const bad={...payload,removedRecords:{...payload.removedRecords,students:[before.students[8].id]}};
+  await expect(acting(admin,'select public.save_application_concurrent($1::jsonb,$2::integer)',[JSON.stringify(bad),before.revision])).rejects.toThrow(/No se permite eliminar/);
+  await expect(acting(admin,'select public.save_application_changes($1::jsonb,$2::integer)',[JSON.stringify(bad),before.revision])).rejects.toThrow(/No se permite eliminar/);
+  const saved=(await acting(admin,'select public.save_application_concurrent($1::jsonb,$2::integer) as state',[JSON.stringify(payload),before.revision])).rows[0].state as unknown as {saved:boolean};
+  expect(saved.saved).toBe(true);expect((await load()).students).toHaveLength(before.students.length);
+},20000);
