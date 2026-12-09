@@ -117,3 +117,5 @@
 .modal>.modal-footer{flex:0 0 auto;flex-wrap:wrap}
 .modal>.modal-footer>.flex{min-width:0;flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:700px){.modal{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px)}}
+
+.user-actions{flex-wrap:wrap;gap:8px}.button.secondary.danger{color:#a14736;border-color:#dbb7ad}.button.primary.danger{background:#a14736;border-color:#a14736;color:white}

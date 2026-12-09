@@ -426,3 +426,6 @@ verify_jwt = false
 
 [functions.change-password]
 verify_jwt = true
+
+[functions.manage-user]
+verify_jwt = true

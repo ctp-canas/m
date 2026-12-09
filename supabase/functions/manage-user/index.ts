@@ -1,5 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
 import {cors} from '../_shared/cors.ts';
+import {deleteManagedAccount} from '../_shared/delete-account.ts';
 
 const staff=['students.read','students.write','configuration.read','medical.read','medical.write',
   'accommodations.read','accommodations.write','reports.read','reports.write','enrollments.confirm','audit.read'];
@@ -24,6 +25,10 @@ Deno.serve(async request=>{
       return response({error:'Solo el administrador puede gestionar usuarios'},403);
     }
     const body=await request.json();
+    if(body.action==='delete'){
+      const {status,...result}=await deleteManagedAccount(admin,identity.user.id,body);
+      return response(result,status);
+    }
     if(body.action==='list'){
       const {data,error}=await admin.rpc('list_accounts');
       return error?response({error:'No se pudo consultar usuarios'},500):response({users:data});
