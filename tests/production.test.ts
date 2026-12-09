@@ -483,3 +483,44 @@ it('dos sesiones que solicitan el último cupo no superan 17 por subgrupo ni dej
   expect(result.students.some(student=>student.identification==='QALASTSLOTWAIT')).toBe(false);
   expect(result.revision).toBe(saved.revision);
 },20000);
+
+it('confirma un guardado compacto sin consultar el padrón completo ni devolver fotografías ajenas',async()=>{
+  const previous=await load(),next=structuredClone(previous);
+  next.students[5].phone='88881119';
+  const definition=(await pg.query<{definition:string}>("select pg_get_functiondef('public.load_application()'::regprocedure) definition")).rows[0].definition;
+  await pg.exec("create or replace function public.load_application() returns jsonb language plpgsql stable security invoker set search_path='' as $$begin raise exception 'No debe recargarse todo el padrón dentro de un guardado compacto';end$$");
+  try{
+    const payload={...concurrentApplicationChanges(next,previous),compactSave:true};
+    const result=(await acting(admin,'select public.save_application_concurrent($1::jsonb,$2::integer) as state',[JSON.stringify(payload),previous.revision])).rows[0].state as unknown as import('../src/save-receipt').SaveReceipt;
+    expect(result.saved).toBe(true);expect(result.students).toHaveLength(1);
+    expect(result.students[0].id).toBe(next.students[5].id);
+    expect(result.students[0].version).toBe(previous.recordVersions!.students[next.students[5].id]+1);
+    expect(JSON.stringify(result).length).toBeLessThan(50_000);
+    expect(result.students[0]).not.toHaveProperty('photo');expect(result.students[0]).not.toHaveProperty('details');
+  }finally{await pg.exec(definition)}
+  expect((await load()).students.find(student=>student.id===next.students[5].id)?.phone).toBe('88881119');
+},20000);
+
+it('sincroniza solamente los expedientes cambiados, conservando permisos y todos los metadatos de versiones',async()=>{
+  const before=await load(),next=structuredClone(before);next.students[6].phone='88881118';
+  await concurrentSave(admin,next,before);
+  const {rows}=await acting(admin,'select public.load_application_updates($1::jsonb) as state',[JSON.stringify(before.recordVersions)]);
+  expect(rows[0].state.students.map(student=>student.id)).toEqual([next.students[6].id]);
+  expect(rows[0].state.enrollments).toEqual([]);
+  expect(rows[0].state.recordVersions!.students[next.students[6].id]).toBe(before.recordVersions!.students[next.students[6].id]+1);
+  const current=await load();
+  expect(rows[0].state.recordVersions).toEqual(current.recordVersions);
+  expect((await acting(admin,'select public.load_application_updates($1::jsonb) as state',[JSON.stringify(current.recordVersions)])).rows[0].state.students).toEqual([]);
+  await expect(acting(outsider,'select public.load_application_updates($1::jsonb)',[JSON.stringify(current.recordVersions)])).rejects.toThrow(/Acceso denegado/);
+},20000);
+
+it('el guardado compacto omite las listas globales pero rechaza cualquier intención de eliminación',async()=>{
+  const before=await load(),next=structuredClone(before);next.students[7].phone='88881117';
+  const payload={...concurrentApplicationChanges(next,before),compactSave:true};
+  expect(payload).not.toHaveProperty('studentIds');
+  const bad={...payload,removedRecords:{...payload.removedRecords,students:[before.students[8].id]}};
+  await expect(acting(admin,'select public.save_application_concurrent($1::jsonb,$2::integer)',[JSON.stringify(bad),before.revision])).rejects.toThrow(/No se permite eliminar/);
+  await expect(acting(admin,'select public.save_application_changes($1::jsonb,$2::integer)',[JSON.stringify(bad),before.revision])).rejects.toThrow(/No se permite eliminar/);
+  const saved=(await acting(admin,'select public.save_application_concurrent($1::jsonb,$2::integer) as state',[JSON.stringify(payload),before.revision])).rows[0].state as unknown as {saved:boolean};
+  expect(saved.saved).toBe(true);expect((await load()).students).toHaveLength(before.students.length);
+},20000);
