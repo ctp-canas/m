@@ -42,6 +42,8 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
       - name: Verificar formularios, fechas y gestión de usuarios
         run: npm run test:layout
+      - name: Verificar acceso y recuperación de sesiones
+        run: npm run test:access
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'

@@ -2,6 +2,7 @@ import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type R
 import type {Session} from '@supabase/supabase-js';
 import {configured,institutionalClient,institutionalSessionStorage,signInByIdentification} from './lib/supabase';
 import {finishSessionLogout} from './lib/session-logout';
+import {observeSession,readAccess} from './lib/session-startup';
 import {adoptReportClient,clearReportSession} from './lib/report-backend';
 
 type Account={identification:string;name:string;active:boolean;mustChangePassword:boolean;permissions:string[]};
@@ -16,6 +17,8 @@ export function InstitutionalAccess({children}:{children:ReactNode}){
   const [session,setSession]=useState<Session|null>(null);
   const [account,setAccount]=useState<Account|null>(null);
   const [starting,setStarting]=useState(true);
+  const [sessionIssue,setSessionIssue]=useState(false);
+  const [sessionAttempt,setSessionAttempt]=useState(0);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
@@ -28,6 +31,7 @@ export function InstitutionalAccess({children}:{children:ReactNode}){
   function clearAccess(){
     setSession(null);setAccount(null);currentInstitutionalAccount=null;
     setResetting(false);setActivation(false);setSentTo('');setMessage('');setError('');
+    setSessionIssue(false);
     clearReportSession();
   }
   async function closeSession(){
@@ -40,24 +44,29 @@ export function InstitutionalAccess({children}:{children:ReactNode}){
   useEffect(()=>{
     if(!configured){setStarting(false);return}
     const client=institutionalClient();
-    let active=true;
-    void client.auth.getSession().then(({data})=>{if(active&&!closingRef.current){setSession(data.session);setStarting(false)}});
-    const {data:{subscription}}=client.auth.onAuthStateChange((_event,next)=>{
-      if(active&&!closingRef.current){if(next)setSession(next);else clearAccess()}
+    return observeSession(client.auth,next=>{
+      if(closingRef.current)return;
+      if(next)setSession(next);else clearAccess();
+      setSessionIssue(false);setStarting(false);
+    },message=>{
+      if(closingRef.current)return;
+      setError(message);setSessionIssue(true);setStarting(false);
     });
-    return ()=>{active=false;subscription.unsubscribe()};
-  },[]);
+  },[sessionAttempt]);
   useEffect(()=>{
     if(!session)return;
     let active=true;
     setError('');
-    void (async()=>{
+    void readAccess(async signal=>{
       const client=institutionalClient();
-      const {data,error}=await client.rpc('current_account');
+      const {data,error}=await client.rpc('current_account').abortSignal(signal);
+      if(error)throw Error('No se pudieron consultar sus permisos. Revise la conexión y reintente el acceso.');
       if(error||!data?.active)throw Error('Esta cuenta todavía no está autorizada. Consulte al administrador.');
-      if(!data.mustChangePassword)await adoptReportClient(client,()=>active&&!closingRef.current);
+      if(!data.mustChangePassword)await adoptReportClient(client,()=>active&&!closingRef.current&&!signal.aborted,signal);
+      return data;
+    }).then(data=>{
       if(active&&!closingRef.current){setAccount(data);currentInstitutionalAccount=data}
-    })().catch(err=>{if(active)setError((err as Error).message)});
+    }).catch(err=>{if(active&&!closingRef.current)setError((err as Error).message)});
     return ()=>{active=false};
   },[session?.user.id,revision]);
   async function submit(event:FormEvent<HTMLFormElement>){
@@ -105,7 +114,8 @@ export function InstitutionalAccess({children}:{children:ReactNode}){
     <h1>{account?.mustChangePassword?'Establezca su contraseña':'Gestión de matrícula'}</h1>
     <p>{account?.mustChangePassword?'Utilice una contraseña personal de al menos 12 caracteres.':'Ingrese con su cédula y contraseña institucional.'}</p>
     {!configured?<p role="alert">La conexión institucional está pendiente de configuración.</p>:starting?<p role="status">Verificando su sesión…</p>:
-      session&&!account?<p role="status">{error||'Consultando sus permisos…'}</p>:
+      sessionIssue?<p>No se pudo completar la verificación de acceso.</p>:
+      session&&!account?<p role="status">{error?'No se pudo completar la consulta de permisos.':'Consultando sus permisos…'}</p>:
       <form onSubmit={submit}>
         {activation&&!account?(sentTo?<label className="field"><span>Código o enlace recibido por correo</span><input name="verification" type="text" required autoComplete="one-time-code"/></label>:<label className="field"><span>Correo autorizado</span><input name="email" type="email" required autoComplete="email"/></label>):!account&&
           <label className="field"><span>Cédula de usuario</span><input name="identification" required autoComplete="username"/></label>}
@@ -115,7 +125,13 @@ export function InstitutionalAccess({children}:{children:ReactNode}){
       </form>}
     {error&&<p role="alert" className="error-banner">{error}</p>}
     {message&&<p role="status" className="success-banner">{message}</p>}
-    {!session&&configured&&<button className="text-button" onClick={()=>{setActivation(value=>!value);setSentTo('');setError('');setMessage('')}}>{activation?'Ingresar con cédula':'Activar cuenta o recuperar acceso'}</button>}
+    {(sessionIssue||Boolean(session&&!account&&error))&&<button type="button" className="button primary" onClick={()=>{
+      setError('');
+      if(session&&!sessionIssue)setRevision(value=>value+1);
+      else{setStarting(true);setSessionIssue(false);setSessionAttempt(value=>value+1)}
+    }}>Reintentar acceso</button>}
+    {(starting||sessionIssue)&&configured&&<button type="button" className="button secondary" onClick={()=>{void closeSession()}}>Restablecer acceso en este navegador</button>}
+    {!session&&!starting&&!sessionIssue&&configured&&<button className="text-button" onClick={()=>{setActivation(value=>!value);setSentTo('');setError('');setMessage('')}}>{activation?'Ingresar con cédula':'Activar cuenta o recuperar acceso'}</button>}
     {session&&<button type="button" className="button secondary" onClick={()=>{void closeSession()}}>Cerrar sesión</button>}
   </section></main>;
 }
