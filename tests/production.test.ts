@@ -524,3 +524,28 @@ it('el guardado compacto omite las listas globales pero rechaza cualquier intenc
   const saved=(await acting(admin,'select public.save_application_concurrent($1::jsonb,$2::integer) as state',[JSON.stringify(payload),before.revision])).rows[0].state as unknown as {saved:boolean};
   expect(saved.saved).toBe(true);expect((await load()).students).toHaveLength(before.students.length);
 },20000);
+
+it('la lectura inicial por páginas conserva el padrón, las fotografías y las versiones originales',async()=>{
+  const original=await load();
+  const metadata=(await acting(admin,'select public.load_application_metadata() as state')).rows[0].state;
+  expect(metadata.students).toEqual([]);expect(metadata.enrollments).toEqual([]);
+  expect(metadata.groups).toEqual(original.groups);expect(metadata.transferEvents).toEqual(original.transferEvents);
+  for(const collection of ['students','enrollments'] as const){
+    const records:unknown[]=[],versions:Record<string,number>={};let cursor:string|null=null;
+    do{
+      const {rows}=await acting(admin,'select public.load_application_page($1,$2::uuid,3) as state',[collection,cursor]);
+      const page=rows[0].state as unknown as {items:{record:{id:string};version:number}[];nextCursor:string|null};expect(page.items.length).toBeLessThanOrEqual(3);
+      for(const {record,version} of page.items){records.push(record);versions[record.id]=version}
+      cursor=page.nextCursor;
+    }while(cursor);
+    expect(records).toEqual([...original[collection]].sort((a,b)=>a.id.localeCompare(b.id)));
+    expect(versions).toEqual(original.recordVersions![collection]);
+  }
+},20000);
+
+it('las páginas iniciales conservan las restricciones de acceso y el límite de lectura',async()=>{
+  await expect(acting(outsider,'select public.load_application_metadata()')).rejects.toThrow(/Acceso denegado/);
+  await expect(acting(outsider,"select public.load_application_page('students')")).rejects.toThrow(/Acceso denegado/);
+  await expect(acting(admin,"select public.load_application_page('students',null,101)")).rejects.toThrow(/entre 1 y 100/);
+  await expect(acting(admin,"select public.load_application_page('otra')")).rejects.toThrow(/colección/);
+},20000);

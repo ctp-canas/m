@@ -5,6 +5,7 @@ import * as local from './store-local';
 import {applicationChanges,concurrentApplicationChanges} from './application-changes';
 import {uploadStudentPhotos,hydrateStudentPhotos,releaseStudentPhotoUploads} from './lib/student-photos';
 import {isRevisionConflict,rebaseApplicationChanges} from './concurrent-save';
+import {readInstitutionalState} from './lib/application-reader';
 
 export function saveErrorMessage(error?:{code?:string;message?:string}|null){
   if(error?.code&&['55P03','40P01','40001'].includes(error.code))return 'Hay otros guardados en curso. Sus cambios siguen en el formulario. Intente guardar nuevamente.';
@@ -73,4 +74,8 @@ export async function persist(next:State,expectedRevision:number,previous?:State
   }
   throw Error('Hay guardados simultáneos. Sus cambios siguen en el formulario. Intente guardar nuevamente.');
 }
-export function initializeState(){return loadState()}
+export async function initializeState(signal?:AbortSignal,onProgress?:(message:string)=>void){
+  if(import.meta.env.MODE==='test')return local.loadState();
+  const client=institutionalClient();
+  return hydrateStudentPhotos(await readInstitutionalState(client,signal,onProgress),client);
+}
