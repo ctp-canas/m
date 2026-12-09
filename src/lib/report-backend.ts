@@ -26,11 +26,12 @@ export async function connectReports(identification:string,password:string){
   const client=await signInByIdentification(identification,password);
   await adoptReportClient(client);
 }
-export async function adoptReportClient(client:Client,isCurrent=()=>true){
-  const {data,error}=await client.rpc('report_permissions');
+export async function adoptReportClient(client:Client,isCurrent=()=>true,signal?:AbortSignal){
+  const request=client.rpc('report_permissions');
+  const {data,error}=await (signal?request.abortSignal(signal):request);
   if(!isCurrent())return;
-  if(error||!(data?.artwork||data?.transfers)){
-    await client.auth.signOut({scope:'local'});
+  if(error)throw Error('No se pudieron consultar los permisos de informes. Reintente el acceso.');
+  if(!(data?.artwork||data?.transfers)){
     throw Error('La cuenta no tiene acceso a informes o la configuración institucional no está lista. Verifique sus permisos y el cambio de contraseña temporal.');
   }
   unsubscribeAuth?.();

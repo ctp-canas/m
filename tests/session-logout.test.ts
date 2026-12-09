@@ -82,7 +82,7 @@ it('reproduce el error HTTP 500 con el SDK real y limpia las credenciales pese a
   await client.auth.getSession();
   const result=await client.auth.signOut({scope:'local'});
   expect(result.error).not.toBeNull();
-  expect(values.has(key)).toBe(true); // The original handler left this session behind.
+  expect(values.has(key)).toBe(false); // The updated SDK also clears local access on HTTP 500.
   const returnToLogin=vi.fn();
   await finishSessionLogout(client.auth,()=>storage.forget(),returnToLogin);
   expect(request.mock.calls.length).toBeGreaterThan(0);
