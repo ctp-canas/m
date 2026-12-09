@@ -1,12 +1,12 @@
 import {useEffect} from 'react';
 import type {State} from './domain';
-import {loadState,loadRevision} from './store';
+import {loadUpdates,loadRevision} from './store';
 import {sharedStateRefresh} from './shared-state-refresh';
 
 export function useSharedState(state:State|null,paused:boolean,apply:(state:State)=>void){
   useEffect(()=>{
     if(!state||paused)return;
-    const sync=sharedStateRefresh({revision:state.revision,readRevision:loadRevision,load:loadState,apply,visible:()=>document.visibilityState==='visible'});
+    const sync=sharedStateRefresh({revision:state.syncRevision??state.revision,readRevision:loadRevision,load:()=>loadUpdates(state),apply,visible:()=>document.visibilityState==='visible'});
     const refresh=()=>void sync.refresh();
     const interval=window.setInterval(refresh,20_000);
     window.addEventListener('focus',refresh);
@@ -19,5 +19,5 @@ export function useSharedState(state:State|null,paused:boolean,apply:(state:Stat
       window.removeEventListener('online',refresh);
       document.removeEventListener('visibilitychange',refresh);
     };
-  },[state?.revision,paused,apply]);
+  },[state?.revision,state?.syncRevision,paused,apply]);
 }

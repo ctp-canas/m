@@ -68,7 +68,18 @@ it('con versiones de registros guarda directamente sin reintentar por revisiones
   rpc.mockResolvedValue({data:{...next,revision:previous.revision+6},error:null});
   expect((await persist(next,previous.revision,previous)).revision).toBe(previous.revision+6);
   expect(rpc).toHaveBeenCalledExactlyOnceWith('save_application_concurrent',{
-    next_state:concurrentApplicationChanges(next,previous),expected_revision:previous.revision,
+    next_state:{...concurrentApplicationChanges(next,previous),compactSave:true},expected_revision:previous.revision,
   });
   expect(rpc.mock.calls[0][1].next_state).not.toHaveProperty('studentIds');
+});
+
+it('reintenta una contención transaccional revertida y no recarga todo el padrón dentro del guardado',async()=>{
+  vi.stubEnv('MODE','production');
+  const previous=seed();previous.recordVersions={students:Object.fromEntries(previous.students.map(student=>[student.id,1])),enrollments:Object.fromEntries(previous.enrollments.map(enrollment=>[enrollment.id,1]))};
+  const next=structuredClone(previous);next.students[0].phone='88880009';
+  const receipt={saved:true,revision:previous.revision+1,students:[{...next.students[0],version:2}],enrollments:[],groups:next.groups,years:next.years,settings:next.settings,reportTemplates:next.reportTemplates};
+  rpc.mockResolvedValueOnce({data:null,error:{code:'55P03',message:'canceling statement due to lock timeout'}}).mockResolvedValueOnce({data:receipt,error:null});
+  const saved=await persist(next,previous.revision,previous);
+  expect(saved.students[0].phone).toBe('88880009');expect(saved.syncRevision).toBe(previous.revision);
+  expect(rpc.mock.calls.map(call=>call[0])).toEqual(['save_application_concurrent','save_application_concurrent']);
 });
