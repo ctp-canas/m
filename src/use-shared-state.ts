@@ -8,7 +8,7 @@ export function useSharedState(state:State|null,paused:boolean,apply:(state:Stat
     if(!state||paused)return;
     const sync=sharedStateRefresh({revision:state.syncRevision??state.revision,readRevision:loadRevision,load:()=>loadUpdates(state),apply,visible:()=>document.visibilityState==='visible'});
     const refresh=()=>void sync.refresh();
-    const interval=window.setInterval(refresh,20_000);
+    const interval=window.setInterval(refresh,60_000);
     window.addEventListener('focus',refresh);
     window.addEventListener('online',refresh);
     document.addEventListener('visibilitychange',refresh);

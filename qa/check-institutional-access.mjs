@@ -33,6 +33,8 @@ try{
       if(target.pathname==='/auth/v1/user')return fulfill(user);
       if(target.pathname==='/auth/v1/logout')return fulfill({});
       if(target.pathname==='/functions/v1/login-by-id'){
+        if(options.stallLogin)return;
+        if(options.busyLogin)return fulfill({error:'Servicio saturado'},503);
         const credentials=route.request().postDataJSON();
         return credentials.identification==='QAUSER01'&&credentials.password==='Contraseña ficticia 2027'
           ?fulfill({session:session()}):fulfill({error:'Acceso rechazado'},401);
@@ -101,5 +103,26 @@ try{
   test=await open({stored:session(),denied:true});
   await test.page.getByRole('alert').waitFor();assert.equal(await authorized(test.page).count(),0);
   console.log('Correcto: una cuenta no autorizada continúa bloqueada.');
+  await test.context.close();
+
+  test=await open({stallLogin:true,clock:true});
+  await test.page.getByRole('textbox',{name:'Cédula de usuario'}).fill('QAUSER01');
+  await test.page.getByLabel('Contraseña',{exact:true}).fill('Contraseña ficticia 2027');
+  await test.page.getByRole('button',{name:'Ingresar',exact:true}).click();
+  await test.page.getByRole('button',{name:'Procesando…',exact:true}).waitFor();
+  await test.page.clock.runFor(20_100);
+  await test.page.getByRole('alert').filter({hasText:'El servidor está tardando demasiado'}).waitFor();
+  assert.equal(await test.page.getByRole('button',{name:'Ingresar',exact:true}).isEnabled(),true);
+  assert.equal(await authorized(test.page).count(),0);
+  console.log('Correcto: el ingreso sin respuesta deja de mostrar Procesando y permite recuperarse sin instalar una sesión tardía.');
+  await test.context.close();
+
+  test=await open({busyLogin:true});
+  await test.page.getByRole('textbox',{name:'Cédula de usuario'}).fill('QAUSER01');
+  await test.page.getByLabel('Contraseña',{exact:true}).fill('Contraseña ficticia 2027');
+  await test.page.getByRole('button',{name:'Ingresar',exact:true}).click();
+  await test.page.getByRole('alert').filter({hasText:'se encuentra saturado'}).waitFor();
+  assert.equal(await test.page.getByRole('button',{name:'Ingresar',exact:true}).isEnabled(),true);
+  console.log('Correcto: un servidor saturado muestra un error de servicio, sin atribuirlo a la contraseña.');
   await test.context.close();
 }finally{await browser?.close();await server.close()}
