@@ -509,6 +509,7 @@ it('sincroniza solamente los expedientes cambiados, conservando permisos y todos
   expect(rows[0].state.enrollments).toEqual([]);
   expect(rows[0].state.recordVersions!.students[next.students[6].id]).toBe(before.recordVersions!.students[next.students[6].id]+1);
   const current=await load();
+  expect(rows[0].state.recordVersions).toEqual(current.recordVersions);
   expect((await acting(admin,'select public.load_application_updates($1::jsonb) as state',[JSON.stringify(current.recordVersions)])).rows[0].state.students).toEqual([]);
   await expect(acting(outsider,'select public.load_application_updates($1::jsonb)',[JSON.stringify(current.recordVersions)])).rejects.toThrow(/Acceso denegado/);
 },20000);
