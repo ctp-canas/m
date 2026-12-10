@@ -33,6 +33,7 @@ try{
       if(target.pathname==='/auth/v1/user')return fulfill(user);
       if(target.pathname==='/auth/v1/logout')return fulfill({});
       if(target.pathname==='/functions/v1/login-by-id'){
+        assert.equal(route.request().headers().authorization,undefined,'El ingreso nuevo no debe depender del token anterior.');
         if(options.stallLogin)return;
         if(options.busyLogin)return fulfill({error:'Servicio saturado'},503);
         const credentials=route.request().postDataJSON();
@@ -67,6 +68,19 @@ try{
   await test.page.getByRole('button',{name:'Ingresar',exact:true}).click();
   await authorized(test.page).waitFor({timeout:5000});
   console.log('Correcto: un bloqueo Web Lock antiguo no detiene el inicio; credenciales incorrectas se rechazan y las válidas permiten entrar.');
+  await test.context.close();
+
+  test=await open({stallRefresh:true});
+  await test.page.getByRole('textbox',{name:'Cédula de usuario'}).waitFor();
+  // Another open tab can leave an expired session after the login form renders.
+  // The new password request must not wait for that session's stalled refresh.
+  await test.page.evaluate(({key,stored})=>localStorage.setItem(key,JSON.stringify(stored)),{key,stored:session(true)});
+  await test.page.getByRole('textbox',{name:'Cédula de usuario'}).fill('QAUSER01');
+  await test.page.getByLabel('Contraseña',{exact:true}).fill('Contraseña ficticia 2027');
+  await test.page.getByRole('button',{name:'Ingresar',exact:true}).click();
+  await authorized(test.page).waitFor({timeout:5000});
+  assert.equal(test.state.refreshes,0);
+  console.log('Correcto: una sesión anterior vencida no impide enviar un ingreso nuevo ni provoca una renovación previa.');
   await test.context.close();
 
   test=await open({stored:session(true),holdLock:true});

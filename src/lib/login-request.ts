@@ -1,5 +1,21 @@
 export const loginBusyMessage='El servidor está tardando demasiado o se encuentra saturado. Espere unos minutos antes de intentar ingresar nuevamente.';
 type LoginSession={access_token:string;refresh_token:string};
+// This public endpoint validates the password and login gate on the server.
+// Do not ask the authenticated SDK for an old token before sending a new login:
+// a failed refresh of an expired session would prevent the request altogether.
+export function publicLoginInvoke(url:string,publishableKey:string,request:typeof fetch=globalThis.fetch){
+  const endpoint=new URL('functions/v1/login-by-id',url.endsWith('/')?url:url+'/').href;
+  return async(body:{identification:string;password:string},signal:AbortSignal)=>{
+    try{
+      const response=await request(endpoint,{
+        method:'POST',headers:{apikey:publishableKey,'Content-Type':'application/json'},
+        body:JSON.stringify(body),signal,cache:'no-store',credentials:'omit',
+      });
+      if(!response.ok)return {data:null,error:{context:response}};
+      return {data:await response.json() as {session?:LoginSession},error:null};
+    }catch{return {data:null,error:Error('No se pudo enviar la solicitud de ingreso.')}};
+  };
+}
 type LoginPort={
   invoke:(body:{identification:string;password:string},signal:AbortSignal)=>PromiseLike<{data:{session?:LoginSession}|null;error:unknown}>;
   install:(session:LoginSession)=>PromiseLike<{error:unknown}>;

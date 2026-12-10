@@ -1,6 +1,6 @@
 import {createClient,type SupabaseClient} from '@supabase/supabase-js';
 import {authStorageKey,createSessionStorage} from './session-logout';
-import {authTimeoutFetch,requestInstitutionalLogin} from './login-request';
+import {authTimeoutFetch,publicLoginInvoke,requestInstitutionalLogin} from './login-request';
 
 export const configured=Boolean(import.meta.env.VITE_SUPABASE_URL&&import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
 export const institutionalStorageKey=configured?authStorageKey(import.meta.env.VITE_SUPABASE_URL):'matricula-no-configurada';
@@ -16,7 +16,7 @@ export function institutionalClient(){
 export async function signInByIdentification(identification:string,password:string){
   const client=institutionalClient();
   await requestInstitutionalLogin({
-    invoke:(body,signal)=>client.functions.invoke('login-by-id',{body,signal,timeout:20_000}),
+    invoke:publicLoginInvoke(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY),
     install:session=>client.auth.setSession(session),
   },identification,password);
   return client;
