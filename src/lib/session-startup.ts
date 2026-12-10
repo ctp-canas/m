@@ -30,14 +30,14 @@ export function observeSession(auth:SessionAuth,onSession:(session:Session|null)
 
 // Use only for access reads. Timeouts abort the read and prevent late results
 // from installing permissions after a retry or a local sign-out.
-export async function readAccess<T>(read:(signal:AbortSignal)=>PromiseLike<T>,timeout=ACCESS_WAIT_MS):Promise<T>{
+export async function readAccess<T>(read:(signal:AbortSignal)=>PromiseLike<T>,timeout=ACCESS_WAIT_MS,message='La consulta de sus permisos tardó demasiado. Reintente el acceso.'):Promise<T>{
   const controller=new AbortController();
   let timer:ReturnType<typeof setTimeout>|undefined;
   try{
     return await Promise.race([
       Promise.resolve().then(()=>read(controller.signal)),
       new Promise<never>((_,reject)=>{timer=setTimeout(()=>{
-        controller.abort();reject(Error('La consulta de sus permisos tardó demasiado. Reintente el acceso.'));
+        controller.abort();reject(Error(message));
       },timeout)}),
     ]);
   }finally{clearTimeout(timer)}
